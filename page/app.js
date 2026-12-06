@@ -218,6 +218,16 @@ export function openSettings() {
         kv('In vaults', h('span', { tip: sats(f.sats) }, btc(f.sats) + ' BTC')),
         kv('Fee coins', `${f.feeCoins.count} ready`, 'Single-use coins that pay a move’s network fee when an item has no reserve. Made from a vault when needed.'),
         kv('Fee reserve', h('span', { tip: sats(f.reserve) }, btc(f.reserve) + ' BTC'), 'Added to every item you buy so it can pay its own moves.'),
+        ...(f.vaults || []).filter((v) => v.state === 'ready').map((v) => {
+          const go = h('button.link', { type: 'button' }, 'Move to TAP Wallet');
+          go.onclick = async () => {
+            const r = await wallet.receiveAddress('btc');
+            if (!r?.address) return toast('Connect TAP Wallet first', 'bad');
+            go.disabled = true;
+            try { await tool('move_out', { vaultId: v.vaultId, to: r.address }); toast('Moving to your TAP Wallet vault'); } catch (e) { toast(e.message, 'bad'); go.disabled = false; }
+          };
+          return kv(v.purpose === 'fuel' ? 'Fuel' : 'Sale proceeds', h('span', h('span', { tip: sats(v.value) }, btc(v.value) + ' BTC '), go));
+        }),
         fuelEl)));
     tool('fuel_address', {}).then((r) => { if (r?.address) mount(fuelEl, copyField(r.address, 'Fuel vault address')); }).catch(() => {});
   } else {
