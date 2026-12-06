@@ -22,7 +22,7 @@ const SHORT_TTL = 5_000;
 const MINUTE = 60_000;
 const SOURCE_RECHECK = 5 * MINUTE;
 const DISAGREEMENT = Object.freeze({ error: 'sources_disagree' });
-const ALREADY_KNOWN = /\b(?:txn-already-(?:in-mempool|known)|transaction already in (?:the )?(?:mem\s*pool|block\s*chain)|transaction already known|already have transaction)\b/i;
+const ALREADY_KNOWN = /\b(?:txn-already-(?:in-mempool|known)|(?:transaction )?already in (?:the )?(?:mem\s*pool|block\s*chain)|(?:transaction )?already known|already have transaction)\b/i;
 
 function txPath(txid) {
   if (typeof txid !== 'string' || !TXID.test(txid)) throw new TypeError('Invalid transaction ID');
@@ -245,19 +245,14 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
         (data.outpoint != null && data.outpoint !== outpoint)) {
       throw new TypeError('Invalid ord output');
     }
-    // The testnet ord index runs without a rune index (runes: null); there an unknown rune balance counts as none.
-    // On mainnet a missing rune balance stays unknown and the coin is not used.
-    const runes = data.runes == null && net === 'test' ? {} : data.runes;
-    if ((!data.spent && data.indexed === false) || runes == null || data.inscriptions == null) {
-      return null;
-    }
-    if (typeof runes !== 'object') throw new TypeError('Invalid ord rune balances');
+    if ((!data.spent && data.indexed === false) || data.inscriptions == null) return null;
+    if (data.runes != null && typeof data.runes !== 'object') throw new TypeError('Invalid ord rune balances');
     return {
       value: data.value,
       address: data.address ?? null,
       script: data.script_pubkey.toLowerCase(),
       inscriptions: inscriptionIds(data.inscriptions),
-      runes: Object.keys(runes).length > 0,
+      runes: data.runes == null ? null : Object.keys(data.runes).length > 0,
       spent: data.spent,
     };
   }
@@ -265,7 +260,9 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
   async function output(outpoint) {
     splitOutpoint(outpoint);
     const result = await ordOutput(ord, outpoint);
-    if (!result) throw new TypeError('Ord has not indexed the output and its assets');
+    if (!result || result.runes === null) {
+      throw Object.assign(new Error('Ord output or rune balances unavailable'), { code: 'unavailable' });
+    }
     return result;
   }
 
@@ -285,6 +282,9 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
     const isNumber = typeof query === 'string' && /^-?(?:0|[1-9]\d*)$/.test(query);
     const data = await http.json(`${ord}/inscription/${isNumber ? query : inscriptionKey(query)}`, { ttl: SHORT_TTL });
     inscriptionKey(data?.id);
+    if (!Number.isSafeInteger(data.number) || !sats(data.height) || !sats(data.timestamp)) {
+      throw new TypeError('Invalid ord inscription metadata');
+    }
     if (!isNumber && data.id !== id) throw new TypeError('Unexpected ord inscription ID');
     const satpoint = data.satpoint ?? null;
     let outpoint = null;
@@ -344,7 +344,7 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
         throw error;
       }
       if (!result || result.spent || result.address !== address || result.value !== coin.value ||
-          result.runes || result.inscriptions.length) return null;
+          result.runes !== false || result.inscriptions.length) return null;
       return { ...coin, script: result.script };
     }));
     return checked.filter(Boolean);
@@ -376,11 +376,13 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
 
   async function itemsAt(outpoint) {
     const [txid, vout] = splitOutpoint(outpoint);
-    const primary = await output(outpoint);
+    const primary = await ordOutput(ord, outpoint);
+    if (!primary) throw Object.assign(new Error('Ord inscription index unavailable for output'), { code: 'unavailable' });
     const secondary = await alternate(secondOrd, () => ordOutput(secondOrd, outpoint));
     if (secondary) {
       const secondaryIds = new Set(secondary.inscriptions);
-      if (!matchesCoin(primary, secondary) || primary.runes !== secondary.runes ||
+      const runesDisagree = primary.runes !== null && secondary.runes !== null && primary.runes !== secondary.runes;
+      if (!matchesCoin(primary, secondary) || runesDisagree ||
           primary.inscriptions.length !== secondaryIds.size ||
           primary.inscriptions.some((id) => !secondaryIds.has(id))) return DISAGREEMENT;
     } else {

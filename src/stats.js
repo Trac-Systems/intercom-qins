@@ -13,8 +13,9 @@ const nonnegativeInteger = (value) => Number.isSafeInteger(value) && value >= 0;
 const hourOf = (ts) => Math.floor(ts / HOUR) * HOUR;
 const saleKey = (row) => row.txid.toLowerCase();
 const floorKey = (row) => JSON.stringify([row.slug, row.t]);
-const saleRow = (row) => label(row?.slug) && label(row.listingId) &&
-  label(row.txid) && nonnegativeInteger(row.price) && nonnegativeInteger(row.ts);
+const saleRow = (row) => row && (row.slug === null || label(row.slug)) && label(row.listingId) &&
+  label(row.txid) && nonnegativeInteger(row.price) && nonnegativeInteger(row.ts) &&
+  (row.item == null || label(row.item));
 const floorRow = (row) => label(row?.slug) && (row.floor === null || nonnegativeInteger(row.floor)) &&
   nonnegativeInteger(row.t) && row.t % HOUR === 0;
 const lineFor = (row) => JSON.stringify(row) + '\n';
@@ -134,8 +135,8 @@ export function createStats({ dataDir }) {
   const salesLog = createJournal(join(directory, 'sales.jsonl'), saleKey, (row) => row.ts, saleRow);
   const floorsLog = createJournal(join(directory, 'floors.jsonl'), floorKey, (row) => row.t, floorRow);
 
-  function recordSale({ slug, listingId, price, txid, ts = Date.now() }) {
-    const row = { slug, listingId, price, txid, ts };
+  function recordSale({ slug = null, listingId, price, txid, ts = Date.now(), item }) {
+    const row = { slug, listingId, price, txid, ts, ...(item == null ? {} : { item }) };
     if (!saleRow(row)) throw new TypeError('Invalid sale record');
     return salesLog.add(row, Date.now());
   }
@@ -174,11 +175,12 @@ export function createStats({ dataDir }) {
     return { floor, change24h, volume, sales, listed, chart };
   }
 
-  function activity({ slug, limit = 50 } = {}) {
+  function activity({ slug, item, limit = 50 } = {}) {
     if (!nonnegativeInteger(limit)) throw new RangeError('Invalid activity limit');
     const now = Date.now();
     return [...salesLog.read(now)]
-      .filter((row) => (slug == null || row.slug === slug) && row.ts >= now - RETENTION && row.ts <= now)
+      .filter((row) => (slug == null || row.slug === slug) && (item == null || row.item === item) &&
+        row.ts >= now - RETENTION && row.ts <= now)
       .sort((a, b) => b.ts - a.ts)
       .slice(0, limit)
       .map(({ listingId, price, txid, ts }) => ({ kind: 'sale', listing: listingId, price, txid, ts }));

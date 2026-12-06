@@ -12,6 +12,7 @@ export class HttpError extends Error {
     super(`HTTP ${status ?? 'request failed'} for ${url}`, { cause });
     this.name = 'HttpError';
     this.status = status;
+    if (status === 429) this.code = 'rate_limited';
     this.body = body;
     this.retryAt = retryAt;
   }
@@ -49,7 +50,7 @@ export function createLru(maxEntries, maxBytes = Infinity) {
 function requestsPerSecond(host) {
   if (host === 'mempool.space') return 1;
   if (host === 'reader.tapscope.io' || host.endsWith('.tapalytics.xyz') ||
-      host.endsWith('.tapapi.xyz') || host === '31.204.118.7') return 2;
+      host === 'inscriber.trac.network' || host === '31.204.118.7' || host === '157.230.45.91') return 2;
   return 5;
 }
 

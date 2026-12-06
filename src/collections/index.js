@@ -244,15 +244,15 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
     return entry;
   }
 
-  function known(kind) {
+  async function known(kind) {
     const rows = new Map(catalog);
     for (const entry of curatedEntries()) rows.set(entry.slug, curatedInfo(entry));
     return [...rows.values()].filter((entry) => kind == null || entry.kind === kind);
   }
 
-  function search(query) {
+  async function search(query) {
     const term = String(query ?? '').trim().toLowerCase();
-    return known().filter(({ slug, name }) => slug.toLowerCase().includes(term) || name.toLowerCase().includes(term));
+    return (await known()).filter(({ slug, name }) => slug.toLowerCase().includes(term) || name.toLowerCase().includes(term));
   }
 
   return { classify, info, known, search };
