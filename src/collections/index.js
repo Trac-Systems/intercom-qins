@@ -1,0 +1,259 @@
+import { CHAIN_ENDPOINTS, INSCRIPTION_ID } from '../chain/index.js';
+import { createHttp, HttpError } from '../chain/http.js';
+
+const TAP_ENDPOINTS = {
+  main: {
+    reader: 'https://reader.tapscope.io',
+    renderer: 'https://dmt.tapalytics.xyz/render',
+    inscriber: 'https://inscriber.trac.network',
+  },
+  test: {
+    reader: 'http://31.204.118.7:55005',
+    renderer: 'http://157.230.45.91:8081/render-dmt',
+    inscriber: 'http://157.230.45.91:8080',
+  },
+};
+const TAPALYTICS = 'https://api.tapalytics.xyz';
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const RULES = [
+  { slug: 'sub10k', name: 'Sub 10K', kind: 'ordinals', verified: 'rule' },
+  { slug: 'sub100k', name: 'Sub 100K', kind: 'ordinals', verified: 'rule' },
+  { slug: 'bitmap', name: 'Bitmap', kind: 'ordinals', verified: 'rule' },
+];
+
+function isId(id) {
+  return typeof id === 'string' && INSCRIPTION_ID.test(id);
+}
+
+function isTicker(ticker) {
+  return typeof ticker === 'string' && ticker.startsWith('dmt-') && ticker.length > 4;
+}
+
+function parentSlug(id) {
+  const [txid, index] = id.split('i');
+  return `p-${txid.slice(0, 16)}${index === '0' ? '' : `i${index}`}`;
+}
+
+function renderScript(data) {
+  return [data?.script_inscription, data?.scriptInscription, data?.render_script, data?.script, data?.render].find(isId);
+}
+
+function blockNumber(value) {
+  if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function titleFrom(metadata) {
+  if (!metadata || typeof metadata !== 'object') return undefined;
+  const title = Object.entries(metadata).find(([key, value]) =>
+    /^(?:name|title)$/i.test(key) && typeof value === 'string' && value.trim(),
+  )?.[1];
+  return title?.trim();
+}
+
+function descriptor({ slug, name, kind, verified }) {
+  return { slug, name, kind, verified };
+}
+
+async function optional(load) {
+  try {
+    return await load();
+  } catch (error) {
+    if (error instanceof HttpError || error instanceof TypeError ||
+        error instanceof SyntaxError || error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
+/**
+ * @param {{chain: ReturnType<import('../chain/index.js').createChain>,
+ *   net?: 'main'|'test', http?: ReturnType<typeof createHttp>,
+ *   config?: {curated?: Array<{slug: string, name: string, parents?: string[], ids?: string[], image?: string}>},
+ *   cacheDir?: string}} options
+ */
+export function createCollections({ chain, net = 'main', cacheDir, http = createHttp({ cacheDir }), config = {} } = {}) {
+  if (!chain) throw new TypeError('Collections require chain data');
+  if (!Object.hasOwn(TAP_ENDPOINTS, net)) throw new TypeError('Invalid Bitcoin network');
+  const { reader, renderer, inscriber } = TAP_ENDPOINTS[net];
+  const { ord } = CHAIN_ENDPOINTS[net];
+  const catalog = new Map(RULES.map((rule) => [rule.slug, { ...rule, image: null }]));
+
+  function ordinalArt(id, contentType) {
+    return {
+      type: 'inscription',
+      preview: `${ord}/preview/${id}`,
+      content: `${ord}/content/${id}`,
+      ...(contentType ? { contentType } : {}),
+    };
+  }
+
+  function curatedEntries() {
+    return config.curated ?? [];
+  }
+
+  function curatedInfo(entry) {
+    const image = [entry.image, ...(entry.parents ?? []), ...(entry.ids ?? [])].find(isId);
+    return {
+      slug: entry.slug, name: entry.name, kind: 'ordinals', verified: 'curated',
+      image: image ? ordinalArt(image) : null,
+    };
+  }
+
+  async function lookup(path, ttl) {
+    try {
+      const response = await http.json(reader + path, { ttl });
+      if (response?.result !== null && typeof response?.result !== 'object') {
+        throw new TypeError('Unexpected TAP reader result');
+      }
+      return response.result;
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async function deployment(ticker) {
+    const result = await lookup(`/getDeployment/${encodeURIComponent(ticker)}`, HOUR);
+    return result?.dmt === true && result.tick === ticker && isId(result.ins) ? result : null;
+  }
+
+  async function artistScript(deploy, mint, inscription) {
+    const onchain = renderScript(deploy);
+    if (onchain) return onchain;
+    const deployContent = await optional(async () => JSON.parse(await chain.content(deploy.ins, 8_192)));
+    const fromContent = renderScript(deployContent);
+    if (fromContent) return fromContent;
+
+    const owner = inscription.address ?? mint.ownr;
+    if (net === 'main' && owner) {
+      const path = `/address/${encodeURIComponent(owner)}/collections/${encodeURIComponent(deploy.tick)}`;
+      const data = await optional(() => http.json(TAPALYTICS + path, { ttl: MINUTE }));
+      const row = Array.isArray(data?.collections) && data.collections.find((entry) =>
+        entry?.inscription === inscription.id && entry.tick === deploy.tick &&
+        (entry.token?.ins == null || entry.token.ins === deploy.ins),
+      );
+      const script = renderScript(row);
+      if (script) return script;
+      if (typeof row?.render_path === 'string') {
+        const path = row.render_path.slice(renderer.length + 1).split('/');
+        if (row.render_path.startsWith(renderer + '/') && path.length === 2 &&
+            isId(path[0]) && path[1] === inscription.id) return path[0];
+      }
+    }
+
+    // TAP Wallet falls back to the ticker-level script from its inscription service.
+    const path = `/v1/inscribe/order/unats/${encodeURIComponent(deploy.tick)}`;
+    const data = await optional(() => http.json(inscriber + path, { ttl: HOUR }));
+    return renderScript(data?.data);
+  }
+
+  async function classifyDmt(inscription, ordinal) {
+    // The reader's holder table only contains successful mints. The ticker mint
+    // history also contains rejected mints and cannot prove membership by itself.
+    const mint = await lookup(`/getDmtMintHolder/${inscription.id}`, MINUTE);
+    const block = blockNumber(mint?.dmtblck);
+    if (mint?.ins !== inscription.id || mint.fail || mint.duplicate ||
+        !isTicker(mint.tick) || !isId(mint.dep) || block === null) return null;
+    const deploy = await deployment(mint.tick);
+    if (!deploy || deploy.ins !== mint.dep) return null;
+
+    const script = await artistScript(deploy, mint, inscription);
+    const art = script ? { type: 'dmt', preview: `${renderer}/${script}/${inscription.id}` } : ordinal;
+    const collection = { slug: mint.tick, name: mint.tick.toUpperCase(), kind: 'dmt', verified: 'onchain' };
+    const attrs = [{ name: 'block', value: block }];
+    for (const [name, value] of [
+      ['element', mint.elem?.ins ?? mint.elem?.tick],
+      ['pattern', mint.elem?.pat ?? mint.pat],
+      ['field', mint.elem?.fld],
+    ]) {
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+        attrs.push({ name, value });
+      }
+    }
+
+    const existing = catalog.get(collection.slug);
+    if (!existing || (existing.image?.type !== 'dmt' && art.type === 'dmt')) {
+      catalog.set(collection.slug, { ...collection, image: art });
+    }
+    return { collection, attrs, art };
+  }
+
+  async function classifyParent(id) {
+    const slug = parentSlug(id);
+    let entry = catalog.get(slug);
+    if (entry) return descriptor(entry);
+
+    const parent = await chain.inscription(id);
+    const metadata = await optional(() => chain.inscriptionMetadata?.(id));
+    const name = titleFrom(metadata) ?? titleFrom(parent) ??
+      (Number.isSafeInteger(parent.number) ? `Inscription #${parent.number}` : `Inscription ${id.slice(0, 16)}`);
+    entry = {
+      slug, name, kind: 'ordinals', verified: 'onchain',
+      image: ordinalArt(id, parent.contentType),
+    };
+    catalog.set(slug, entry);
+    return descriptor(entry);
+  }
+
+  async function ruleFor(inscription) {
+    const { id, number, contentType, contentLength } = inscription;
+    if (/^text\//i.test(contentType ?? '') && Number.isSafeInteger(contentLength) && contentLength <= 128) {
+      const body = await optional(() => chain.content(id, 128));
+      const match = typeof body === 'string' && /^(\d+)\.bitmap$/.exec(body);
+      if (match) return { slug: 'bitmap', attrs: [{ name: 'block', value: blockNumber(match[1]) ?? match[1] }] };
+    }
+    if (Number.isSafeInteger(number) && number < 100_000) {
+      return { slug: number < 10_000 ? 'sub10k' : 'sub100k', attrs: [] };
+    }
+    return null;
+  }
+
+  async function classify(id) {
+    if (!isId(id)) throw new TypeError('Invalid inscription ID');
+    const inscription = await chain.inscription(id);
+    const art = ordinalArt(id, inscription.contentType);
+    const curated = curatedEntries().find((entry) =>
+      entry.ids?.includes(id) || inscription.parents.some((parent) => entry.parents?.includes(parent)),
+    );
+    if (curated) return { collection: descriptor(curatedInfo(curated)), attrs: [], art };
+
+    const dmt = await classifyDmt(inscription, art);
+    if (dmt) return dmt;
+    const parent = inscription.parents[0];
+    if (parent) return { collection: await classifyParent(parent), attrs: [], art };
+
+    const rule = await ruleFor(inscription);
+    if (!rule) return { collection: null, attrs: [], art };
+    const entry = catalog.get(rule.slug);
+    if (!entry.image) catalog.set(rule.slug, { ...entry, image: art });
+    return { collection: descriptor(entry), attrs: rule.attrs, art };
+  }
+
+  async function info(slug) {
+    const curated = curatedEntries().find((entry) => entry.slug === slug);
+    if (curated) return curatedInfo(curated);
+    const known = catalog.get(slug);
+    if (known) return known;
+    if (!isTicker(slug)) return null;
+
+    const deploy = await deployment(slug);
+    if (!deploy) return null;
+    const entry = { slug, name: slug.toUpperCase(), kind: 'dmt', verified: 'onchain', image: ordinalArt(deploy.ins) };
+    catalog.set(slug, entry);
+    return entry;
+  }
+
+  function known(kind) {
+    const rows = new Map(catalog);
+    for (const entry of curatedEntries()) rows.set(entry.slug, curatedInfo(entry));
+    return [...rows.values()].filter((entry) => kind == null || entry.kind === kind);
+  }
+
+  function search(query) {
+    const term = String(query ?? '').trim().toLowerCase();
+    return known().filter(({ slug, name }) => slug.toLowerCase().includes(term) || name.toLowerCase().includes(term));
+  }
+
+  return { classify, info, known, search };
+}
