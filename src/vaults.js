@@ -98,10 +98,11 @@ export class Vaults {
   }
 
   /** All lock files of this network as one JSON document (for the person's own backup). */
-  backup(file) {
-    const doc = { kind: 'qord-vault-backup', v: 1, net: this.#net, created: Date.now(),
-      vaults: this.rows().filter(r => r.state !== 'spent').map(r => ({ id: r.id, address: r.address, coin: r.coin, items: r.items, lock: r.lock })) };
+  backup(file, { feeCoins = [] } = {}) {
+    const doc = { kind: 'qord-vault-backup', v: 2, net: this.#net, created: Date.now(),
+      vaults: this.rows().filter(r => r.state !== 'spent').map(r => ({ id: r.id, purpose: r.purpose, address: r.address, coin: r.coin, items: r.items, lock: r.lock })),
+      feeCoins };
     writePrivate(file, JSON.stringify(doc, null, 1) + '\n');
-    return { file, vaults: doc.vaults.length };
+    return { file, vaults: doc.vaults.length, feeCoins: feeCoins.length };
   }
 }

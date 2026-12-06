@@ -19,7 +19,11 @@ about 2^64 tries). The seller's app grinds when a buyer asks; that is why it run
 | Identity (Intercom peer key, ed25519, `keys/peer.json`) | Signs every sidechannel envelope; its curve25519 form receives sealed trade messages. |
 | Swarm key (`keys/swarm.json`) | Hyperswarm/HyperDHT only. |
 | Sale vaults (`vaults/<id>.json`, PinLock level 80, one per item) | Hold the items for sale; spent once. |
-| Gas key (`keys/gas.json`, P2WPKH) | Pays network fees of moves (move-out, re-vault). Holds only small amounts. |
+| BTC vaults (same files, purpose `payout` or `fuel`) | A fresh one receives each sale's payout unless the seller names a fresh TAP Wallet vault address; `fuel` vaults hold BTC for fees. |
+| Fee coins (`keys/fee-coins.json`, P2WPKH, one random key per coin) | Pay the network fee of a move when the item carries no fee reserve. Each key receives one coin and spends it once. |
+
+Nothing an app holds sits behind an exposed public key: vaults are quantum-safe, and a fee coin shows only its key hash
+until the one move that spends it (the same mempool window a vault spend has).
 
 ## Channels
 
@@ -38,7 +42,7 @@ for the duration of a take and leaves it after.
 
 ```json
 {"t":"list","v":1,"net":"main","id":"<sha256 hex of 'txid:vout'>","outpoint":"txid:vout","value":10000,
- "address":"bc1q…(P2WSH of the sale vault)","price":125000,"payout":"bc1…",
+ "keep":546,"address":"bc1q…(P2WSH of the sale vault)","price":125000,"payout":"bc1…",
  "items":[{"id":"<inscription id>","n":123456}],"collection":"<slug or null>",
  "proof":{"mid":"<64 hex>","len":1920,"tail":"<hex>"},"lockSig":"<DER hex>","ts":1765000000000,"seq":7}
 ```
@@ -50,8 +54,11 @@ for the duration of a take and leaves it after.
 - `lockSig` is ECDSA (low s, DER, no hash type byte) by that pub over sha256(`"qord/list/v1\n"` + canonical JSON of the
   message without `lockSig`). It proves the announcer holds the vault's ordinary key, so nobody can relist someone
   else's vault. Canonical JSON = keys sorted, no spaces.
+- `keep`: the item's own sats, the first `keep` sats of the coin (at least 546, past the last inscription's offset).
+  The coin's sats beyond `keep` are the seller's fee reserve and go back to the seller in a sale.
+- `payout` is a fresh address for every listing (an address that never received anything).
 - A buyer's app shows a listing only after checking on chain (cached): the outpoint is unspent, pays `address` with
-  `value`, and carries exactly `items` (ord API). Price and payout come from the newest `seq` signed by the identity
+  `value`, carries exactly `items` (ord API), and every item sits at an offset below `keep`. Price and payout come from the newest `seq` signed by the identity
   that first listed the outpoint with a valid `lockSig`.
 
 ### `hb` (every 60 s)
@@ -63,13 +70,14 @@ for the duration of a take and leaves it after.
 
 `{"t":"delist","v":1,"net":"main","ids":["…"],"ts":…}` and
 `{"t":"sold","v":1,"net":"main","id":"…","txid":"…","price":125000,"ts":…}`. Sold counts in volume and sales only after the
-app has seen the transaction on chain spending the outpoint and paying `price` to `payout` (checked lazily, rate
+app has seen the transaction on chain spending the outpoint and paying `price + value - keep` to `payout` (checked lazily, rate
 limited). Sellers repeat their last 50 `sold` messages in the 15-minute announce so new peers learn history.
 
 ## Market config (`qord/v1/ctl`, owner-signed)
 
 ```json
 {"t":"config","v":1,"seq":3,"feeBps":150,"feeAddress":{"main":"bc1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lst5m9w9","test":"tb1…"},
+ "feeXpub":{"main":"zpub…","test":null},
  "curated":[{"slug":"…","name":"…","parents":["<inscription id>"],"ids":[],"image":"<inscription id>"}],
  "relays":["<hyperswarm key hex>"],"ts":…}
 ```
@@ -78,6 +86,10 @@ The newest `seq` wins and is stored. Releases ship a default config with the sam
 release. Fee = floor(price × feeBps / 10000) sats, paid by the buyer on top of the price; the fee output exists only
 when the fee is at least 546 sats.
 
+Fee address: with `feeXpub[net]` (a BIP84 account key, xpub/zpub or tpub/vpub) the fee goes to the P2WPKH address
+`m/0/<day>` under it, day = UTC days since 2026-12-01; a seller accepts the previous, current and next day's address.
+Without it, `feeAddress[net]`.
+
 ## Trade (sealed messages on `qord/v1/t/<recipient>`)
 
 Every trade message is `{"t":"sealed","to":"<recipient identity>","box":"<base64url crypto_box_seal of JSON>"}` inside the
@@ -85,15 +97,16 @@ signed envelope of the sender. The plaintext always carries `tid` (16 random byt
 the envelope's signer.
 
 1. **take** (buyer → seller)
-   `{"t":"take","tid","from","listing":"<id>","price","feeBps","feeAddress","feerate":<sat/vB>,"coins":[{"txid","vout","value","script":"<scriptPubKey hex>"}],"to":"<receive address>","change":"<address>","exp":<ms>}`.
-   Coins must be confirmed, unspent, without inscriptions or runes, and cover price + fee + network fee. Allowed coin
+   `{"t":"take","tid","from","listing":"<id>","price","feeBps","feeAddress","feerate":<sat/vB>,"coins":[{"txid","vout","value","script":"<scriptPubKey hex>"}],"to":"<receive address>","change":"<address>","reserve":<sats>,"exp":<ms>}`.
+   Coins must be confirmed, unspent, without inscriptions or runes, and cover price + fee + reserve + network fee.
+   `reserve` (0 to 1,000,000; the app's default is 15,000) is added to the item's coin so it can pay its later moves. Allowed coin
    types: P2TR, P2WPKH, P2SH-P2WPKH. `to` is where the item goes (the buyer's TAP Wallet vault or the buyer app's own
    sale vault).
 2. **busy** / **refuse** (seller → buyer) `{"t":"busy","tid","queue":n,"eta":s}` keeps the buyer waiting;
    `{"t":"refuse","tid","code":"sold|delisted|price_changed|bad_coins|rate_limited|expired|offline","message"}` ends the take.
 3. The seller builds the transaction: version 2; input 0 = the sale-vault coin (sequence and locktime ground), inputs
    1..n = the buyer's coins in the given order with sequence `0xfffffffd`; outputs in this order: item to `to` (value =
-   vault coin value), price to `payout`, fee to the configured fee address (when ≥ 546), change to `change` (when ≥ 546,
+   `keep + reserve`), price plus the coin's sats beyond `keep` to `payout`, fee to the configured fee address (when ≥ 546), change to `change` (when ≥ 546,
    otherwise added to the network fee). Network fee = feerate × estimated vsize (vault witness at its longest,
    `witnessWeight()`, plus each buyer input's witness at its longest).
    The seller app grinds (minutes), sends **grinding** `{"t":"grinding","tid","eta":s}` when it starts and then
@@ -110,7 +123,7 @@ The seller never reveals vault openings before it holds valid buyer signatures o
 4 the buyer can walk away at no cost to either side except the seller's grinding time (rate limited per buyer and
 listing). After step 5 a buyer can only pull out by double-spending a coin in the seconds before the transaction
 propagates, outbidding its whole fee (BIP 125). If the transaction does not confirm because a buyer coin was
-double-spent, the seller app moves the item to a fresh sale vault (re-vault, paid from gas) and relists it.
+double-spent, the seller app moves the item to a fresh sale vault (re-vault, see Moves) and relists it.
 
 ## Limits
 
@@ -123,6 +136,13 @@ double-spent, the seller app moves the item to a fresh sale vault (re-vault, pai
 
 - Move in: the user sends an item from TAP Wallet (vault or not) to a fresh sale-vault address of the app. The app
   sees the coin on chain (one sale vault per coin; a second coin to the same address is reported and kept apart).
-- Move out: the app grinds a spend of the sale vault: item to the target address (default: a fresh TAP Wallet
-  collectible-vault address), network fee from the gas coin (input 1, P2WPKH, signed by the gas key, change back to gas).
+- Move out: the app grinds a spend of the vault: the item to the target address (default: a fresh TAP Wallet
+  collectible-vault address). The fee comes from the coin's own reserve when it is enough: one input, one output
+  (`coin - fee`, at least `keep`). Otherwise from one fee coin (input 1, sequence `0xfffffffd`): the item output gets the
+  coin plus a top-up to the reserve target, the fee coin's rest goes to a NEW fee coin. A payout or fuel vault moves the
+  same way with `keep` = 0.
+- Fee coins: one spend of a BTC vault (fuel first, then payouts) makes 3 fee coins (each: a move at twice the fast
+  fee rate + the reserve target) and a successor fuel vault with the rest. Made when a move needs one, and kept at two
+  ready while a funded fuel vault exists. Without any BTC vault the move is refused with `fuel_needed` and a fuel vault
+  address.
 - Re-vault: like move out with a new sale vault of the same app as target.

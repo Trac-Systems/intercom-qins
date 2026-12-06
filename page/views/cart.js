@@ -72,7 +72,7 @@ export function openCart(opts = {}) {
       } else {
         for (const l of cart) {
           // one fresh vault per item
-          try { trades.push((await tool('buy', { listingId: l.id, payer: wallet.payer(), to: await dest.resolve() })).trade); }
+          try { trades.push((await tool('buy', { listingId: l.id, payer: wallet.payer(), to: await dest.resolve(), change: (await wallet.receiveAddress('btc'))?.address })).trade); }
           catch (e) { toast(`${itemName(l.item)}: ${e.message}`, 'bad'); }
         }
       }

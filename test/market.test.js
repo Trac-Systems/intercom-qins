@@ -57,13 +57,52 @@ test('a full trade between two apps over a memory swarm', { timeout: 90_000 }, a
     await until(() => B.market.buyer.get(trade.tid).state === 'broadcast', 'broadcast', 30_000);
     const txid = B.market.buyer.get(trade.tid).txid;
     const t = await chain.tx(txid);
-    assert.ok(t.vout.some(o => o.scriptpubkey_address === payout && o.value === 100_000), 'seller paid');
+    assert.ok(t.vout.some(o => o.scriptpubkey_address === payout && o.value === 100_000 + 10_000 - 546), 'seller paid (price + the coin beyond the item)');
     assert.ok(t.vout.some(o => o.value === 1500), 'market fee paid');
     const itemCoin = chain.coins.get(`${txid}:0`);
     assert.deepEqual(itemCoin.ids, ['ab'.repeat(32) + 'i0']);
     assert.ok(B.market.vaults.byAddress(itemCoin.address), 'item landed in a fresh vault of the buyer app');
+    assert.equal(itemCoin.value, 546 + 15_000, 'item coin carries the fee reserve');
     assert.equal(S.market.vaults.row(vaultId).state, 'spent');
     await until(() => B.stats.sales.length === 1, 'buyer saw the sale');
+
+    // The same payout address is refused for the next listing; without one the app makes a fresh BTC vault.
+    const v2 = S.market.vaults.create();
+    chain.fund(v2.address, 546, ['cd'.repeat(32) + 'i0']);
+    await S.market.vaults.refresh();
+    await assert.rejects(S.market.list({ vaultId: v2.vaultId, price: 50_000, payout }), /used for another listing|already holds coins/);
+    const l2 = (await S.market.list({ vaultId: v2.vaultId, price: 50_000 })).listing;
+    const payVault = S.market.vaults.byAddress(l2.payout);
+    assert.equal(payVault.purpose, 'payout');
+
+    // The bought item pays its own move from its reserve: one input, no other key.
+    chain.confirmAll();
+    const bought = B.market.vaults.byAddress(itemCoin.address);
+    await B.market.vaults.refresh();
+    const dest = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 5), true)), network: bitcoin.networks.testnet }).address;
+    const m1 = await B.market.moveOut({ vaultId: bought.id, to: dest });
+    assert.equal(m1.feeFrom, 'reserve');
+    const mt = bitcoin.Transaction.fromHex(chain.broadcasts.find(b => b.txid === m1.txid).hex);
+    assert.equal(mt.ins.length, 1); assert.equal(mt.outs.length, 1);
+    assert.ok(mt.outs[0].value >= 546 && mt.outs[0].value < 546 + 15_000);
+
+    // An item without a reserve needs fuel: refused with a fuel vault address, then paid by a fee coin made from it.
+    S.market.delist({ listingId: l2.id });
+    await assert.rejects(S.market.moveOut({ vaultId: v2.vaultId, to: dest }), e => e.code === 'fuel_needed');
+    const fuel = S.market.fuelAddress();
+    chain.fund(fuel.address, 200_000);
+    await S.market.vaults.refresh();
+    const m2 = await S.market.moveOut({ vaultId: v2.vaultId, to: dest });
+    assert.equal(m2.feeFrom, 'fee-coin');
+    const t2 = bitcoin.Transaction.fromHex(chain.broadcasts.find(b => b.txid === m2.txid).hex);
+    assert.equal(t2.ins.length, 2);
+    assert.equal(t2.outs[0].value, 546 + 15_000, 'the move tops the item up to the reserve target');
+    const feeTx = bitcoin.Transaction.fromHex(chain.broadcasts.at(-2).hex);
+    assert.equal(feeTx.ins.length, 1, 'fee coins come from one vault spend');
+    assert.ok(feeTx.outs.every(o => o.script.length === 22 || o.script.length === 34));
+    const addrs = feeTx.outs.map(o => bitcoin.address.fromOutputScript(o.script, bitcoin.networks.testnet));
+    assert.equal(new Set(addrs).size, addrs.length, 'every fee coin has its own address');
+    assert.ok(S.market.funds().feeCoins.count >= 2);
   } finally {
     await S.market.close(); await B.market.close();
     await S.transport.close?.(); await B.transport.close?.();

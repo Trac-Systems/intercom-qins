@@ -30,7 +30,10 @@ export function fakeChain(net = 'test') {
     async feerates() { return { fast: 3, normal: 2, slow: 1, minimum: 1 }; },
     async output(outpoint) { const c = coins.get(outpoint); return c ? { value: c.value, address: c.address, script: c.script, inscriptions: c.ids, runes: false, spent: c.spent } : null; },
     async itemsAt(outpoint) { const c = coins.get(outpoint); return c ? { ids: c.ids, value: c.value, address: c.address, unspent: !c.spent } : { error: 'unknown' }; },
-    async inscription(id) { return { id, number: numberOf.get(id) ?? null }; },
+    async inscription(id) {
+      const at = [...coins.values()].find(c => !c.spent && c.ids.includes(id));
+      return { id, number: numberOf.get(id) ?? null, satpoint: at ? `${at.txid}:${at.vout}:0` : null, outpoint: at ? `${at.txid}:${at.vout}` : null };
+    },
     async broadcast(hex) {
       const tx = bitcoin.Transaction.fromHex(hex);
       const ins = tx.ins.map(i => coins.get(`${Buffer.from(i.hash).reverse().toString('hex')}:${i.index}`));

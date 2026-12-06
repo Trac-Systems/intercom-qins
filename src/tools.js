@@ -9,7 +9,7 @@ const obj = (properties = {}, required = []) => ({ type: 'object', properties, r
 const payer = obj({ address: str, publicKey: str }, ['address']);
 
 export const TOOLS = [
-  { name: 'status', who: 'all', description: 'Market status: network, peers, selling online, listings, gas address, fee config.', inputSchema: obj() },
+  { name: 'status', who: 'all', description: 'Market status: network, peers, selling online, listings, the app\'s BTC (vaults, fee coins), fee config.', inputSchema: obj() },
   { name: 'collections', who: 'all', description: 'Collections with floor, change, volume, sales and listed counts.', inputSchema: obj({ kind: { enum: ['ordinals', 'dmt'] }, sort: { enum: ['volume', 'floor', 'sales', 'listed', 'change'] }, window: { enum: ['24h', '7d', '30d'] }, q: str, limit: int, cursor: str }) },
   { name: 'collection', who: 'all', description: 'One collection: listings (cheapest first by default), attribute filters, stats.', inputSchema: obj({ slug: str, sort: { enum: ['price', 'recent', 'number'] }, min: int, max: int, attrs: { type: 'object' }, online: { type: 'boolean' }, limit: int, cursor: str }, ['slug']) },
   { name: 'activity', who: 'all', description: 'Recent verified sales (and listings) overall or for one collection.', inputSchema: obj({ slug: str, kind: { enum: ['sale', 'list', 'delist'] }, limit: int }) },
@@ -19,21 +19,23 @@ export const TOOLS = [
   { name: 'trades', who: 'all', description: 'Your buys and sales with their state.', inputSchema: obj({ active: { type: 'boolean' } }) },
   { name: 'watches', who: 'all', description: 'Your price watches and their hits.', inputSchema: obj() },
   { name: 'move_in_address', who: 'all', description: 'A fresh sale-vault address. Send exactly one item there (from TAP Wallet).', inputSchema: obj() },
-  { name: 'list', who: 'all', description: 'List an item of a ready sale vault at a price in sats. Below half the floor needs confirm:true.', inputSchema: obj({ vaultId: str, price: int, payout: str, confirm: { type: 'boolean' } }, ['vaultId', 'price']) },
+  { name: 'list', who: 'all', description: 'List an item of a ready sale vault at a price in sats. payout: a fresh vault address that never received anything (default: a new BTC vault of this app). Below half the floor needs confirm:true.', inputSchema: obj({ vaultId: str, price: int, payout: str, confirm: { type: 'boolean' } }, ['vaultId', 'price']) },
   { name: 'reprice', who: 'all', description: 'Change the price of your listing (sats).', inputSchema: obj({ listingId: str, price: int, confirm: { type: 'boolean' } }, ['listingId', 'price']) },
   { name: 'delist', who: 'all', description: 'Take your listing down (free).', inputSchema: obj({ listingId: str }, ['listingId']) },
-  { name: 'move_out', who: 'all', description: 'Move an item out of its sale vault to an address. From an agent this waits for the person to approve it in the market page.', inputSchema: obj({ vaultId: str, to: str }, ['vaultId', 'to']) },
+  { name: 'move_out', who: 'all', description: 'Move an item (or the BTC of a payout/fuel vault) out to an address, best a fresh TAP Wallet vault address. The fee comes from the coin\'s own reserve or a single-use fee coin. From an agent this waits for the person to approve it in the market page.', inputSchema: obj({ vaultId: str, to: str }, ['vaultId', 'to']) },
+  { name: 'fuel_address', who: 'all', description: 'A vault address of this app for BTC that pays network fees of moves when an item carries no fee reserve.', inputSchema: obj() },
+  { name: 'set_reserve', who: 'owner', description: 'Fee reserve (sats) added to every bought item and topped up on moves (page only).', inputSchema: obj({ reserve: int }, ['reserve']) },
   { name: 'approve', who: 'owner', description: 'Approve a pending agent request (page only).', inputSchema: obj({ id: str, reject: { type: 'boolean' } }, ['id']) },
   { name: 'approvals', who: 'all', description: 'Pending agent requests that wait for the person.', inputSchema: obj() },
-  { name: 'quote', who: 'all', description: 'Total cost of buying listings: price + market fee + network fee, and whether the coins suffice.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, feerate: int }, ['listingIds', 'payer']) },
-  { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, feerate: int, maxPrice: int }, ['listingId', 'payer']) },
-  { name: 'buy_many', who: 'all', description: 'Start buying several listings at once, each to its own address (to[i] or "market"). Needs the person\'s TAP Wallet signature.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, to: { type: 'array', items: str }, feerate: int }, ['listingIds', 'payer']) },
-  { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: { type: 'array', items: str }, feerate: int }, ['slug', 'count', 'maxPrice', 'payer']) },
+  { name: 'quote', who: 'all', description: 'Total cost of buying listings: price + market fee + network fee, and whether the coins suffice.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, reserve: int, feerate: int }, ['listingIds', 'payer']) },
+  { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, change: str, reserve: int, feerate: int, maxPrice: int }, ['listingId', 'payer']) },
+  { name: 'buy_many', who: 'all', description: 'Start buying several listings at once, each to its own address (to[i] or "market"). Needs the person\'s TAP Wallet signature.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int }, ['listingIds', 'payer']) },
+  { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int }, ['slug', 'count', 'maxPrice', 'payer']) },
   { name: 'sign_done', who: 'owner', description: 'Hand back the PSBT TAP Wallet signed (page only).', inputSchema: obj({ tid: str, psbt: str }, ['tid', 'psbt']) },
   { name: 'cancel', who: 'all', description: 'Cancel a buy that is not signed yet.', inputSchema: obj({ tid: str }, ['tid']) },
   { name: 'watch', who: 'all', description: 'Alert when a collection has an online listing below a price (sats).', inputSchema: obj({ slug: str, below: int }, ['slug', 'below']) },
   { name: 'unwatch', who: 'all', description: 'Remove a watch.', inputSchema: obj({ id: str }, ['id']) },
-  { name: 'backup', who: 'owner', description: 'Write a backup of all sale-vault keys to a private file in the data directory.', inputSchema: obj() },
+  { name: 'backup', who: 'owner', description: 'Write a backup of all vault and fee-coin keys to a private file in the data directory.', inputSchema: obj() },
 ];
 
 export function toolsFor(caller) {
@@ -129,6 +131,8 @@ export async function callTool(market, caller, name, args = {}) {
       market.changed('approvals');
       return { approval: { id, waitsFor: 'the person approves it in the market page' } };
     }
+    case 'fuel_address': { const f = market.fuelAddress(); market.changed('vaults'); return f; }
+    case 'set_reserve': return market.setReserve(args);
     case 'approvals': return { rows: [...market.approvals.values()] };
     case 'approve': {
       const a = market.approvals.get(args.id);
@@ -155,14 +159,14 @@ export async function callTool(market, caller, name, args = {}) {
       market.watchesList.push(w); market.saveWatches(); return { id: w.id };
     }
     case 'unwatch': market.watchesList = market.watchesList.filter(w => w.id !== args.id); market.saveWatches(); return {};
-    case 'backup': return market.vaults.backup(market.dataDir + '/backup-' + Date.now() + '.json');
+    case 'backup': return market.vaults.backup(market.dataDir + '/backup-' + Date.now() + '.json', { feeCoins: market.feeCoins.backupRows() });
     default: throw err('not_found', 'Unknown tool');
   }
 }
 
 export function errorResult(error) {
   const known = ['unauthorized', 'forbidden', 'not_found', 'invalid_argument', 'conflict', 'too_large', 'unsupported_media_type', 'bad_host',
-    'rate_limited', 'bad_coins', 'bad_psbt', 'offline', 'gas_needed', 'confirm_needed', 'price_changed', 'unavailable', 'delisted'];
+    'rate_limited', 'bad_coins', 'bad_psbt', 'offline', 'fuel_needed', 'confirm_needed', 'price_changed', 'unavailable', 'delisted'];
   const code = known.includes(error?.code) ? error.code : 'internal';
   return { ok: false, error: { code, message: code === 'internal' ? 'Internal error' : String(error.message ?? code) } };
 }

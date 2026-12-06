@@ -8,6 +8,7 @@ import { Tx, fromHex, hex } from '@qord/vault-core';
 bitcoin.initEccLib(ecc);
 
 export const DUST = 546;
+export const MAX_RESERVE = 1_000_000;
 export const BUYER_SEQUENCE = 0xfffffffd;
 
 export const networkOf = net => (net === 'main' ? bitcoin.networks.bitcoin : net === 'regtest' ? bitcoin.networks.regtest : bitcoin.networks.testnet);
@@ -47,14 +48,18 @@ export const feeFor = (price, feeBps) => Math.floor(price * feeBps / 10000);
  * The trade transaction (unsigned, locktime/sequence not yet ground) and its amounts.
  * vault: {txid, vout, value, witnessBytes} (witnessBytes = lock.witnessWeight()); coins: [{txid, vout, value, script}].
  */
-export function buildTrade({ net, vault, coins, to, payout, price, feeBps, feeAddress, change, feerate }) {
+export function buildTrade({ net, vault, coins, to, payout, price, feeBps, feeAddress, change, feerate, keep, reserve = 0 }) {
   if (!Number.isSafeInteger(price) || price < DUST) throw Object.assign(new Error('price below dust'), { code: 'invalid_argument' });
   if (!(feerate >= 1 && feerate <= 2000)) throw Object.assign(new Error('fee rate out of range'), { code: 'invalid_argument' });
   if (!coins.length || coins.length > 20) throw Object.assign(new Error('1 to 20 coins'), { code: 'bad_coins' });
+  if (!Number.isSafeInteger(keep) || keep < DUST || keep > vault.value) throw Object.assign(new Error('bad item postage'), { code: 'invalid_argument' });
+  if (!Number.isSafeInteger(reserve) || reserve < 0 || reserve > MAX_RESERVE) throw Object.assign(new Error('bad fee reserve'), { code: 'invalid_argument' });
   const fee = feeFor(price, feeBps);
+  // The item output: the item's own sats (`keep`) plus the fee reserve the buyer adds for later moves. The seller's
+  // payout: the price plus whatever the vault coin carried beyond the item's sats (its own reserve).
   const outs = [
-    { script: addressScript(to, net), value: vault.value },
-    { script: addressScript(payout, net), value: price },
+    { script: addressScript(to, net), value: keep + reserve },
+    { script: addressScript(payout, net), value: price + vault.value - keep },
   ];
   if (fee >= DUST) outs.push({ script: addressScript(feeAddress, net), value: fee });
   const changeScript = addressScript(change, net);
@@ -63,7 +68,7 @@ export function buildTrade({ net, vault, coins, to, payout, price, feeBps, feeAd
   for (const o of outs) weight += outputWeight(o.script);
   const withChange = weight + outputWeight(changeScript);
   const paid = coins.reduce((a, c) => a + c.value, 0);
-  const due = price + (fee >= DUST ? fee : 0);
+  const due = price + (fee >= DUST ? fee : 0) + reserve;
   let networkFee = Math.ceil(feerate * withChange / 4);
   let rest = paid - due - networkFee;
   if (rest >= DUST) outs.push({ script: changeScript, value: rest });
@@ -125,7 +130,8 @@ export function checkSkeleton(psbtB64, { net, take, listing, feeAddress, feeBps 
   });
   const w0 = psbt.data.inputs[0].witnessUtxo;
   if (!w0 || w0.value !== listing.value) fail('item value');
-  const want = [[take.to, listing.value], [listing.payout, listing.price]];
+  const reserve = take.reserve ?? 0;
+  const want = [[take.to, listing.keep + reserve], [listing.payout, listing.price + listing.value - listing.keep]];
   const fee = feeFor(listing.price, feeBps);
   if (fee >= DUST) want.push([feeAddress, fee]);
   if (outs.length !== want.length && outs.length !== want.length + 1) fail('unexpected outputs');

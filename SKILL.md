@@ -34,11 +34,12 @@ Rules for agents:
   person's TAP Wallet signature on the market page.
 - `grinding` is normal: the seller's app is preparing the quantum-safe spend (a few minutes). Do not cancel because of it.
 - The buyer pays price + market fee (shown by `qord_quote` and `qord_status`) + network fee. The seller gets the price.
-- `gas_needed`: moving items out costs a network fee paid from the app's gas address (`qord_status` → `gas.address`).
+- `fuel_needed`: the item has no fee reserve and the app holds no BTC vault to make a fee coin from. Ask the person to
+  send BTC (best from their TAP Wallet vault) to `qord_fuel_address`.
   Tell the person to send a little bitcoin there.
 
 ## Data
 
-Everything lives in the data directory (default `~/.intercom-qord`, 0700): identity and gas keys, sale-vault lock
-files (they move the items: never share them), settings, caches. `qord backup` writes all sale-vault keys to one
-private file there for the person's own backup.
+Everything lives in the data directory (default `~/.intercom-qord`, 0700): the identity key, vault lock files
+(sale, payout and fuel vaults: they move the items and BTC, never share them), single-use fee-coin keys, settings,
+caches. `qord backup` writes all vault and fee-coin keys to one private file there for the person's own backup.

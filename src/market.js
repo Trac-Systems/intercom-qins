@@ -6,18 +6,23 @@ import { listingProof, signListing, Tx, hex, fromHex, canonical } from '@qord/va
 import { ROOT_KEY } from '@gator/bundle/src/root-key.js';
 import { Book, listingId, HB_EVERY, ANNOUNCE_EVERY, OTHER } from './book.js';
 import { Vaults } from './vaults.js';
-import { Gas } from './gas.js';
+import { FeeCoins, FEE_INPUT_WEIGHT } from './feecoins.js';
+import { feeAddressFor, parseXpub } from './feeaddr.js';
 import { Grinder } from './grinder.js';
 import { sealer } from './seal.js';
 import { TradeLink, SellerDesk, BuyerDesk, tradeChannel } from './trades.js';
-import { addressScript, buyerInputWeight, feeFor, DUST, networkOf, scriptType, outputWeight } from './tradetx.js';
+import { addressScript, buyerInputWeight, feeFor, DUST, MAX_RESERVE, networkOf, scriptType, outputWeight } from './tradetx.js';
 import { readJson, writeJson } from './files.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
   t: 'config', v: 1, seq: 0, feeBps: 150,
   feeAddress: { main: 'bc1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lst5m9w9', test: 'tb1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lsuud252' },
+  feeXpub: { main: null, test: null },
   curated: [], relays: [], ts: 0,
 });
+export const RESERVE = 15_000;        // default fee reserve the buyer adds to a bought item's coin
+const FEE_COINS = 3;                  // fee coins made per spend of a BTC vault
+const BTC_PURPOSES = new Set(['payout', 'fuel']);
 const CTL = 'qord/v1/ctl';
 const bookChannel = net => 'qord/v1/book/' + net;
 const err = (code, message) => Object.assign(new Error(message), { code });
@@ -26,7 +31,17 @@ const int = (v, min = 0, max = 21e14) => Number.isSafeInteger(v) && v >= min && 
 export function validConfig(c) {
   return c && c.t === 'config' && c.v === 1 && int(c.seq, 0, 1e12) && int(c.feeBps, 0, 1000) && c.feeAddress &&
     typeof c.feeAddress.main === 'string' && typeof c.feeAddress.test === 'string' && Array.isArray(c.curated) && c.curated.length <= 5000 &&
-    Array.isArray(c.relays ?? []) && (c.relays ?? []).every(k => /^[a-f0-9]{64}$/.test(k));
+    Array.isArray(c.relays ?? []) && (c.relays ?? []).every(k => /^[a-f0-9]{64}$/.test(k)) && validXpubs(c.feeXpub);
+}
+
+function validXpubs(x) {
+  if (x === undefined || x === null) return true;
+  if (typeof x !== 'object') return false;
+  for (const net of ['main', 'test']) {
+    if (x[net] === null || x[net] === undefined) continue;
+    try { parseXpub(x[net], net); } catch { return false; }
+  }
+  return true;
 }
 
 export class Market extends EventEmitter {
@@ -35,7 +50,7 @@ export class Market extends EventEmitter {
     Object.assign(this, { dataDir, net, transport, chain, collections, stats, log, rootKey });
     this.self = transport.publicKey;
     this.vaults = new Vaults({ dataDir, net, chain, log, lockFactory });
-    this.gas = new Gas({ dataDir, net, chain });
+    this.feeCoins = new FeeCoins({ dataDir, net, chain });
     this.grinder = new Grinder({ threads, log });
     this.config = this.#loadConfig();
     this.link = new TradeLink({ transport, sealer: sealer(wallet), self: this.self, log });
@@ -92,6 +107,7 @@ export class Market extends EventEmitter {
     every(3600_000, async () => this.#snapshotFloors());
     every(30 * 60_000, async () => { if (this.configEnvelope) this.transport.rebroadcast(this.configEnvelope); });
     every(60_000, async () => this.#revaults());
+    every(5 * 60_000, async () => { if (await this.feeCoins.refresh()) this.changed('vaults'); await this.#topUpFuel(); });
     setTimeout(() => { this.#heartbeat(); this.#announceAll(); this.vaults.refresh().then(c => c.length && this.changed('vaults')).catch(() => {}); }, 2000).unref();
   }
 
@@ -133,7 +149,7 @@ export class Market extends EventEmitter {
   #listMessage(row) {
     const lock = this.vaults.lock(row.id);
     const outpoint = `${row.coin.txid}:${row.coin.vout}`;
-    const msg = { t: 'list', v: 1, net: this.net, id: listingId(outpoint), outpoint, value: row.coin.value, address: row.address,
+    const msg = { t: 'list', v: 1, net: this.net, id: listingId(outpoint), outpoint, value: row.coin.value, keep: row.listing.keep, address: row.address,
       price: row.listing.price, payout: row.listing.payout, items: row.items.map(id => ({ id, n: row.numbers?.[id] })),
       collection: row.listing.collection ?? null, proof: listingProof(lock.script), ts: Date.now(), seq: row.listing.seq };
     msg.items = msg.items.map(i => (i.n === undefined ? { id: i.id } : i));
@@ -153,6 +169,8 @@ export class Market extends EventEmitter {
 
   announceSold(row, take, txid) {
     const m = { t: 'sold', v: 1, net: this.net, id: row.listing?.id ?? take.listingId, txid, price: take.price, ts: Date.now() };
+    const used = this.#load('payouts.json', []);
+    if (row.lastPayout && !used.includes(row.lastPayout)) this.#store('payouts.json', [...used, row.lastPayout].slice(-20_000));
     this.sold.push(m); this.sold = this.sold.slice(-200); this.#store('sold.json', this.sold);
     this.transport.send(bookChannel(this.net), m);
     this.stats?.recordSale({ slug: row.listing?.collection ?? null, listingId: m.id, price: take.price, txid, ts: m.ts, item: row.items[0] });
@@ -166,17 +184,24 @@ export class Market extends EventEmitter {
     if (!row.coin.confirmed) throw err('conflict', 'wait for the deposit to confirm');
     if (row.revealed) throw err('conflict', 'this vault was revealed in a failed trade; it is being moved to a fresh vault');
     if (!row.items.length) throw err('conflict', 'no inscription in this vault');
-    payout = payout ?? row.listing?.payout ?? this.#load('settings.json', {}).payout;
-    if (!payout) throw err('invalid_argument', 'payout address needed');
-    addressScript(payout, this.net);
+    // Every listing pays a fresh address (a vault address receives one coin): the person's TAP Wallet vault address,
+    // or a new BTC vault of this app. A relist of the same listing keeps its own, still unpaid, address.
+    const keep = await this.keepOf(row);
+    if (payout === undefined || payout === null) payout = row.listing?.payout ?? row.lastPayout ?? null;
+    if (payout && payout !== row.lastPayout) {
+      addressScript(payout, this.net);
+      const used = this.#load('payouts.json', []);
+      if (used.includes(payout) || this.vaults.rows().some(r => r.id !== row.id && r.listing?.payout === payout)) throw err('invalid_argument', 'that payout address was used for another listing: use a fresh vault address');
+      if ((await this.chain.utxos(payout)).length) throw err('invalid_argument', 'that payout address already holds coins: use a fresh vault address');
+    }
+    if (!payout) payout = this.vaults.create({ purpose: 'payout' }).address;
     const cls = await this.collections.classify(row.items[0]).catch(() => null);
     const slug = cls?.collection?.slug ?? OTHER.slug;
     const floor = this.#floor(slug);
     if (floor && price < floor / 2 && !confirm) throw err('confirm_needed', `price is under half the floor (${floor} sats); repeat with confirm`);
     const outpoint = `${row.coin.txid}:${row.coin.vout}`;
-    const listing = { id: listingId(outpoint), price, payout, seq: (row.listing?.seq ?? row.lastSeq ?? 0) + 1, ts: Date.now(), collection: slug };
-    this.vaults.update(row.id, { state: 'listed', listing, lastSeq: listing.seq });
-    this.#store('settings.json', { ...this.#load('settings.json', {}), payout });
+    const listing = { id: listingId(outpoint), price, payout, keep, seq: (row.listing?.seq ?? row.lastSeq ?? 0) + 1, ts: Date.now(), collection: slug };
+    this.vaults.update(row.id, { state: 'listed', listing, lastSeq: listing.seq, lastPayout: payout });
     this.#announce(this.vaults.row(row.id));
     this.#heartbeat();
     this.changed('vaults');
@@ -212,41 +237,168 @@ export class Market extends EventEmitter {
   }
 
   // ---------- moves ----------
+  // A vault is spent once, as one coin, and two vault inputs in one transaction cannot be searched together. So a move
+  // pays its network fee from the item coin's own reserve (the sats beyond the item's `keep`), or, when that is too
+  // small, from one single-use fee coin made by a spend of one of the app's BTC vaults. No reused key ever pays.
 
-  /** Spend a sale vault: the item to `to`, fee from the gas key. Returns {txid}. */
+  /** Sats the item output must keep: up to the last inscription's sat (at least dust). 0 for a BTC vault. */
+  async keepOf(row) {
+    if (!row.items.length) return 0;
+    if (row.keep && row.keepFor === `${row.coin.txid}:${row.coin.vout}`) return row.keep;
+    const outpoint = `${row.coin.txid}:${row.coin.vout}`;
+    let last = 0;
+    for (const id of row.items) {
+      const sp = (await this.chain.inscription(id)).satpoint ?? '';
+      const cut = sp.lastIndexOf(':');
+      if (sp.slice(0, cut) !== outpoint) throw err('unavailable', 'the inscription index does not show the item in this coin yet');
+      last = Math.max(last, Number(sp.slice(cut + 1)));
+    }
+    const keep = Math.min(row.coin.value, Math.max(DUST, last + 1));
+    this.vaults.update(row.id, { keep, keepFor: outpoint });
+    return keep;
+  }
+
+  #reserveTarget() { const r = this.#load('settings.json', {}).reserve; return int(r, 0, MAX_RESERVE) ? r : RESERVE; }
+
+  /** Spend a vault: the item (or the BTC) to `to`. Returns {txid, feeFrom}. */
   async moveOut({ vaultId, to, relist = null }) {
     const row = this.vaults.row(vaultId);
     if (!row.coin || !['ready', 'listed'].includes(row.state)) throw err('conflict', 'nothing to move in this vault');
-    if (row.listing) this.delist({ listingId: row.listing.id });
     const toScript = addressScript(to, this.net);
+    if (to === row.address) throw err('invalid_argument', 'that is this vault itself');
     const lock = this.vaults.lock(row.id);
     const feerate = Math.max(1, Math.ceil((await this.chain.feerates()).normal));
-    const gasCoins = await this.gas.coins();
-    const weight = 4 * 10 + 2 + 164 + lock.witnessWeight() + buyerInputWeight(this.gas.script) + outputWeight(toScript) + outputWeight(fromHex(this.gas.script));
-    const fee = Math.ceil(feerate * weight / 4);
-    const coin = gasCoins.find(c => c.value >= fee + DUST);
-    if (!coin) throw err('gas_needed', `send at least ${fee + DUST + 2000} sats to the gas address ${this.gas.address}`);
+    const keep = await this.keepOf(row);
+    const isItem = row.items.length > 0;
+    const base = 4 * 10 + 2 + 164 + lock.witnessWeight() + outputWeight(toScript);
+    const selfFee = Math.ceil(feerate * base / 4);
+    const minOut = Math.max(keep, DUST);
+    let feeCoin = null, change = null;
+    if (row.coin.value - selfFee < minOut) {
+      const withCoin = Math.ceil(feerate * (base + FEE_INPUT_WEIGHT + outputWeight(Buffer.alloc(22))) / 4);
+      feeCoin = this.feeCoins.take(withCoin + DUST);
+      if (!feeCoin) {
+        await this.#makeFeeCoins({ minEach: withCoin + DUST, exclude: row.id });
+        feeCoin = this.feeCoins.take(withCoin + DUST);
+      }
+      if (!feeCoin) {
+        const fuel = this.fuelAddress();
+        throw err('fuel_needed', `this move needs about ${withCoin} sats of network fee: send BTC (from your TAP Wallet vault) to the app's fuel vault ${fuel.address}`);
+      }
+      change = this.feeCoins.fresh();
+    }
+    if (row.listing) this.delist({ listingId: row.listing.id });
     this.vaults.update(row.id, { state: 'moving' });
     this.changed('vaults');
     try {
       const tx = new Tx();
-      tx.addInput(row.coin.txid, row.coin.vout, 0).addInput(coin.txid, coin.vout, 0xfffffffd);
-      tx.addOutput(BigInt(row.coin.value), toScript).addOutput(BigInt(coin.value - fee), fromHex(this.gas.script));
+      tx.addInput(row.coin.txid, row.coin.vout, 0);
+      let feeFrom = 'reserve';
+      if (!feeCoin) {
+        tx.addOutput(BigInt(row.coin.value - selfFee), toScript);
+      } else {
+        feeFrom = 'fee-coin';
+        const fee = Math.ceil(feerate * (base + FEE_INPUT_WEIGHT + outputWeight(fromHex(change.script))) / 4);
+        let avail = feeCoin.value - fee;
+        // Top the item back up so its next move pays itself.
+        let topUp = isItem ? Math.min(Math.max(0, this.#reserveTarget() - (row.coin.value - keep)), avail) : 0;
+        let rest = avail - topUp;
+        if (rest < DUST) { topUp += isItem ? rest : 0; rest = 0; }
+        tx.addInput(feeCoin.txid, feeCoin.vout, 0xfffffffd);
+        tx.addOutput(BigInt(row.coin.value + topUp), toScript);
+        if (rest) tx.addOutput(BigInt(rest), fromHex(change.script));
+      }
       const { sol } = await this.grinder.run({ lock, tx, index: 0, amount: BigInt(row.coin.value), label: 'move-' + row.id });
       const btx = bitcoin.Transaction.fromBuffer(Buffer.from(tx.serialize(false)));
-      btx.setWitness(1, this.gas.witness(btx, 1, coin.value));
+      if (feeCoin) btx.setWitness(1, this.feeCoins.witness(feeCoin.address, btx, 1, feeCoin.value));
       btx.setWitness(0, lock.witness(tx, 0, BigInt(row.coin.value), sol).map(x => Buffer.from(x)));
       this.vaults.update(row.id, { revealed: true });
       const txid = await this.chain.broadcast(btx.toHex());
+      if (feeCoin) {
+        this.feeCoins.spent(feeCoin.address, txid);
+        if (tx.outputs.length > 1) this.feeCoins.expect(change.address, { txid, vout: 1, value: Number(tx.outputs[1].value) });
+        else this.feeCoins.drop(change.address);
+      }
       this.vaults.update(row.id, { state: 'spent', spentBy: txid, movedTo: to });
-      if (relist) { const target = this.vaults.byAddress(to); if (target) this.vaults.update(target.id, { relist }); }
+      const target = this.vaults.byAddress(to);
+      if (target && relist) this.vaults.update(target.id, { relist });
       this.changed('vaults');
-      return { txid };
+      return { txid, feeFrom };
     } catch (error) {
+      if (feeCoin) { this.feeCoins.release(feeCoin.address); this.feeCoins.drop(change.address); }
       this.vaults.update(row.id, { state: 'ready' });
       this.changed('vaults');
       throw error;
     }
+  }
+
+  /** BTC vaults of the app (sale payouts and fuel), ready to spend. */
+  btcVaults() {
+    return this.vaults.rows().filter(r => BTC_PURPOSES.has(r.purpose) && r.state === 'ready' && r.coin && !r.items.length && !r.needsRevault);
+  }
+
+  /** A fuel vault address to send BTC to (a waiting one from the last day, or a fresh one). */
+  fuelAddress() {
+    const waiting = this.vaults.rows().find(r => r.purpose === 'fuel' && r.state === 'waiting' && Date.now() - r.created < 24 * 3600_000 && !r.successor);
+    const v = waiting ? this.vaults.view(waiting) : this.vaults.create({ purpose: 'fuel' });
+    return { vaultId: v.vaultId, address: v.address };
+  }
+
+  /** One spend of a BTC vault into FEE_COINS fresh fee coins and a successor fuel vault with the rest. */
+  async #makeFeeCoins({ minEach = 5000, exclude = null } = {}) {
+    if (this.making) return this.making;
+    this.making = (async () => {
+      const rates = await this.chain.feerates();
+      const feerate = Math.max(1, Math.ceil(rates.normal));
+      const fast = Math.max(feerate, Math.ceil(rates.fast ?? rates.normal));
+      // One fee coin pays a move at twice today's fast rate and tops the item up to its reserve target.
+      const each = Math.max(minEach, 5000, Math.ceil(fast * 2 * (4 * 10 + 2 + 164 + 4000 + FEE_INPUT_WEIGHT + 2 * outputWeight(Buffer.alloc(34))) / 4) + this.#reserveTarget());
+      const candidates = this.btcVaults().filter(r => r.id !== exclude && r.coin.confirmed)
+        .sort((a, b) => (a.purpose === 'fuel' ? 0 : 1) - (b.purpose === 'fuel' ? 0 : 1) || b.coin.value - a.coin.value);
+      for (const row of candidates) {
+        const lock = this.vaults.lock(row.id);
+        const p2wpkh = outputWeight(Buffer.alloc(22)), p2wsh = outputWeight(Buffer.alloc(34));
+        const fixed = 4 * 10 + 2 + 164 + lock.witnessWeight();
+        let n = FEE_COINS;
+        while (n > 0 && row.coin.value < n * each + Math.ceil(feerate * (fixed + n * p2wpkh) / 4)) n--;
+        if (!n) continue;
+        const feeNoRest = Math.ceil(feerate * (fixed + n * p2wpkh) / 4);
+        const feeRest = Math.ceil(feerate * (fixed + n * p2wpkh + p2wsh) / 4);
+        let rest = row.coin.value - n * each - feeRest;
+        const keys = Array.from({ length: n }, () => this.feeCoins.fresh());
+        const tx = new Tx();
+        tx.addInput(row.coin.txid, row.coin.vout, 0);
+        for (const k of keys) tx.addOutput(BigInt(each), fromHex(k.script));
+        let next = null;
+        if (rest >= 10_000) { next = this.vaults.create({ purpose: 'fuel' }); this.vaults.update(next.vaultId, { successor: row.id }); tx.addOutput(BigInt(rest), addressScript(next.address, this.net)); }
+        else { const extra = row.coin.value - n * each - feeNoRest; tx.outputs[n - 1].value += BigInt(Math.max(0, extra)); }
+        this.vaults.update(row.id, { state: 'moving' });
+        try {
+          const { sol } = await this.grinder.run({ lock, tx, index: 0, amount: BigInt(row.coin.value), label: 'fuel-' + row.id });
+          tx.inputs[0].witness = lock.witness(tx, 0, BigInt(row.coin.value), sol);
+          this.vaults.update(row.id, { revealed: true });
+          const txid = await this.chain.broadcast(hex(tx.serialize()));
+          keys.forEach((k, i) => this.feeCoins.expect(k.address, { txid, vout: i, value: Number(tx.outputs[i].value) }));
+          this.vaults.update(row.id, { state: 'spent', spentBy: txid, movedTo: 'fee-coins' });
+          if (next) this.vaults.update(next.vaultId, { state: 'ready', coin: { txid, vout: n, value: rest, confirmed: false } });
+          this.changed('vaults');
+          return { txid, coins: n };
+        } catch (error) {
+          for (const k of keys) this.feeCoins.drop(k.address);
+          this.vaults.update(row.id, { state: 'ready' });
+          this.log(`fee coins from ${row.id}: ${error.message}`);
+          throw error;
+        }
+      }
+      return null;
+    })().finally(() => { this.making = null; });
+    return this.making;
+  }
+
+  /** Keeps two fee coins ready while the person funded a fuel vault. */
+  async #topUpFuel() {
+    if (this.feeCoins.ready().length >= 2 || !this.btcVaults().some(r => r.purpose === 'fuel' && r.coin.confirmed)) return;
+    await this.#makeFeeCoins().catch(e => this.log(`fuel: ${e.message}`));
   }
 
   needsRevault(vaultId, reason) {
@@ -291,41 +443,54 @@ export class Market extends EventEmitter {
     return Math.max(1, Math.ceil((await this.chain.feerates()).normal));
   }
 
-  #tradeCost(price, feerate, coinScript, coinCount) {
+  #tradeCost(price, feerate, coinScript, coinCount, reserve = 0) {
     const fee = feeFor(price, this.config.feeBps);
     const weight = 4 * 10 + 2 + 164 + 3950 + coinCount * buyerInputWeight(coinScript) + 4 * outputWeight(Buffer.alloc(34));
-    return { price, fee: fee >= DUST ? fee : 0, networkFee: Math.ceil(feerate * weight / 4) };
+    return { price, fee: fee >= DUST ? fee : 0, reserve, networkFee: Math.ceil(feerate * weight / 4) };
   }
 
-  async quote({ listingIds, payer, feerate }) {
-    payer = this.#payer(payer); feerate = await this.#feerate(feerate);
+  #reserve(reserve) {
+    if (reserve === undefined || reserve === null) return this.#reserveTarget();
+    if (!int(reserve, 0, MAX_RESERVE)) throw err('invalid_argument', `reserve 0 to ${MAX_RESERVE} sats`);
+    return reserve;
+  }
+
+  #change(change, payer) {
+    if (change === undefined || change === null) return payer.address;
+    addressScript(change, this.net);
+    return change;
+  }
+
+  async quote({ listingIds, payer, feerate, reserve }) {
+    payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve);
     const script = hex(addressScript(payer.address, this.net));
     const rows = listingIds.map(id => this.book.get(id)).filter(Boolean);
     let price = 0, fee = 0, networkFee = 0;
     for (const l of rows) { const c = this.#tradeCost(l.price, feerate, script, 1); price += c.price; fee += c.fee; networkFee += c.networkFee; }
+    const reserves = reserve * rows.length;
     const coins = await this.chain.cleanCoins(payer.address);
     const sorted = coins.map(c => c.value).sort((a, b) => b - a);
-    const needs = rows.map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee; }).sort((a, b) => b - a);
+    const needs = rows.map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee + reserve; }).sort((a, b) => b - a);
     const coinsOk = needs.every((n, i) => (sorted[i] ?? 0) >= n);
-    const total = price + fee + networkFee;
-    return { total, price, fee, networkFee, feerate, coinsOk, needsSplit: !coinsOk && sorted.reduce((a, b) => a + b, 0) >= total + 1000 * rows.length, missing: rows.length !== listingIds.length };
+    const total = price + fee + networkFee + reserves;
+    return { total, price, fee, networkFee, reserve: reserves, feerate, amounts: needs, coinsOk, needsSplit: !coinsOk && sorted.reduce((a, b) => a + b, 0) >= total + 1000 * rows.length, missing: rows.length !== listingIds.length };
   }
 
-  async buy({ listingId: id, payer, to, feerate }) {
-    payer = this.#payer(payer); feerate = await this.#feerate(feerate);
+  async buy({ listingId: id, payer, to, change, reserve, feerate }) {
+    payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve); change = this.#change(change, payer);
     const listing = this.book.get(id);
     if (!listing || listing.verified !== true) throw err('not_found', 'listing not available');
     if (listing.own) throw err('conflict', 'that is your own listing');
     if (!listing.online) throw err('offline', 'the seller is offline right now');
     const script = hex(addressScript(payer.address, this.net));
     const cost = this.#tradeCost(listing.price, feerate, script, 1);
-    let coins = await this.buyer.pickCoins(payer, cost.price + cost.fee + cost.networkFee, { exclude: this.buyer.busyCoins() });
+    let coins = await this.buyer.pickCoins(payer, cost.price + cost.fee + cost.networkFee + reserve, { exclude: this.buyer.busyCoins() });
     if (coins && coins.length > 1) {
       const c2 = this.#tradeCost(listing.price, feerate, script, coins.length);
-      coins = await this.buyer.pickCoins(payer, c2.price + c2.fee + c2.networkFee, { exclude: this.buyer.busyCoins() });
+      coins = await this.buyer.pickCoins(payer, c2.price + c2.fee + c2.networkFee + reserve, { exclude: this.buyer.busyCoins() });
     }
     if (!coins) throw err('bad_coins', 'not enough confirmed plain bitcoin in TAP Wallet for this buy');
-    const trade = await this.buyer.start({ listing, payer, to: await this.#to(to), feerate, coins });
+    const trade = await this.buyer.start({ listing, payer, to: await this.#to(to), change, reserve, feerate, coins });
     return { trade };
   }
 
@@ -340,30 +505,31 @@ export class Market extends EventEmitter {
     return Array(n).fill(to ?? 'market');
   }
 
-  async buyMany({ listingIds, payer, to, feerate }) {
+  async buyMany({ listingIds, payer, to, change, reserve, feerate }) {
     if (!Array.isArray(listingIds) || !listingIds.length || listingIds.length > 20) throw err('invalid_argument', '1 to 20 listings');
     const dest = this.#toList(to, listingIds.length);
-    payer = this.#payer(payer); feerate = await this.#feerate(feerate);
+    payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve);
+    if (Array.isArray(change) ? change.length !== listingIds.length : (listingIds.length > 1 && change != null && change !== payer.address)) throw err('invalid_argument', 'one change address per item: pass change as a list');
     const trades = [], failed = [];
     for (let i = 0; i < listingIds.length; i++) {
-      try { trades.push((await this.buy({ listingId: listingIds[i], payer, to: dest[i], feerate })).trade); }
+      try { trades.push((await this.buy({ listingId: listingIds[i], payer, to: dest[i], change: Array.isArray(change) ? change[i] : change, reserve, feerate })).trade); }
       catch (error) { failed.push({ listingId: listingIds[i], code: error.code ?? 'failed', message: error.message }); }
     }
     if (!trades.length && failed.some(f => f.code === 'bad_coins')) {
       const script = hex(addressScript(payer.address, this.net));
-      const amounts = listingIds.map(id => this.book.get(id)).filter(Boolean).map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee; });
+      const amounts = listingIds.map(id => this.book.get(id)).filter(Boolean).map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee + reserve; });
       return { trades: [], failed, split: await this.splitPsbt({ payer, amounts, feerate }) };
     }
     return { trades, failed };
   }
 
-  async sweep({ slug, count, maxPrice, payer, to, feerate }) {
+  async sweep({ slug, count, maxPrice, payer, to, change, reserve, feerate }) {
     if (!int(count, 1, 20)) throw err('invalid_argument', 'count 1 to 20');
     if (!int(maxPrice, DUST)) throw err('invalid_argument', 'maxPrice in sats');
     const pick = this.book.listings({ slug, online: true, includeOwn: false }).filter(l => l.price <= maxPrice && !l.busy).sort((a, b) => a.price - b.price).slice(0, count);
     if (!pick.length) throw err('not_found', 'no online listing under that price');
     const dest = Array.isArray(to) ? to.slice(0, pick.length) : to;
-    return this.buyMany({ listingIds: pick.map(l => l.id), payer, to: dest, feerate });
+    return this.buyMany({ listingIds: pick.map(l => l.id), payer, to: dest, change: Array.isArray(change) ? change.slice(0, pick.length) : change, reserve, feerate });
   }
 
   /** A PSBT that splits the payer's plain coins into one coin per buy (signed by TAP Wallet, broadcast by the page). */
@@ -416,17 +582,31 @@ export class Market extends EventEmitter {
       selling: { online: this.transport.peerCount() > 0, listed: rows.filter(r => r.state === 'listed').length,
         busy: this.seller.busyIds().length, queue: this.seller.queueLength() },
       grinder: { threads: this.grinder.threads, rate: Math.round(this.grinder.rate) },
-      gas: { address: this.gas.address },
-      config: { feeBps: this.config.feeBps, feeAddress: this.config.feeAddress[this.net], seq: this.config.seq },
+      funds: this.funds(),
+      config: { feeBps: this.config.feeBps, feeAddress: feeAddressFor(this.config, this.net), feeXpub: !!this.config.feeXpub?.[this.net], seq: this.config.seq },
       book: { listings: this.book.size },
       warnings: rows.filter(r => r.needsRevault?.error).map(r => ({ vaultId: r.id, code: 'revault', message: r.needsRevault.error })),
     };
   }
 
+  /** The app's BTC: vaults (sale payouts, fuel) and fee coins. */
+  funds() {
+    const vaults = this.vaults.rows().filter(r => BTC_PURPOSES.has(r.purpose) && r.coin && ['ready', 'moving'].includes(r.state))
+      .map(r => ({ vaultId: r.id, address: r.address, purpose: r.purpose, value: r.coin.value, confirmed: !!r.coin.confirmed, state: r.state }));
+    return { vaults, sats: vaults.reduce((a, v) => a + v.value, 0), feeCoins: this.feeCoins.stats(), reserve: this.#reserveTarget() };
+  }
+
+  setReserve({ reserve }) {
+    if (!int(reserve, 0, MAX_RESERVE)) throw err('invalid_argument', `reserve 0 to ${MAX_RESERVE} sats`);
+    this.#store('settings.json', { ...this.#load('settings.json', {}), reserve });
+    this.changed('status');
+    return { reserve };
+  }
+
   async myItems() {
     const out = { ready: [], listed: [], moving: [], incoming: [] };
     for (const row of this.vaults.rows()) {
-      if (row.state === 'spent') continue;
+      if (row.state === 'spent' || BTC_PURPOSES.has(row.purpose)) continue;
       const v = this.vaults.view(row);
       let item = null;
       if (row.items.length) {

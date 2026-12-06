@@ -23,7 +23,7 @@ const int = (v, min = 0, max = 21e14) => Number.isSafeInteger(v) && v >= min && 
 export function validList(m, net) {
   return m && m.t === 'list' && m.v === 1 && m.net === net && typeof m.outpoint === 'string' && outpointRe.test(m.outpoint) &&
     m.id === listingId(m.outpoint) && int(m.value, 1) && typeof m.address === 'string' && m.address.length < 100 &&
-    int(m.price, 546) && typeof m.payout === 'string' && m.payout.length < 100 && Array.isArray(m.items) && m.items.length >= 1 &&
+    int(m.price, 546) && int(m.keep, 546, m.value) && typeof m.payout === 'string' && m.payout.length < 100 && Array.isArray(m.items) && m.items.length >= 1 &&
     m.items.length <= 50 && m.items.every(i => i && typeof i.id === 'string' && inscRe.test(i.id) && (i.n === undefined || int(i.n, -1e9, 1e10))) &&
     (m.collection === null || m.collection === undefined || (typeof m.collection === 'string' && m.collection.length <= 80)) &&
     m.proof && typeof m.lockSig === 'string' && m.lockSig.length <= 160 && int(m.ts, 1) && int(m.seq, 0, 1e12);
@@ -89,8 +89,8 @@ export class Book {
     const s = this.#seller(from);
     if (!old && s.listings >= MAX_PER_SELLER) return;
     if (!old) s.listings++;
-    const sameCoin = old && old.outpoint === m.outpoint && old.value === m.value && old.address === m.address;
-    const row = { id: m.id, outpoint: m.outpoint, value: m.value, address: m.address, price: m.price, payout: m.payout,
+    const sameCoin = old && old.outpoint === m.outpoint && old.value === m.value && old.address === m.address && old.keep === m.keep;
+    const row = { id: m.id, outpoint: m.outpoint, value: m.value, keep: m.keep, address: m.address, price: m.price, payout: m.payout,
       items: m.items, seller: from, seq: m.seq, ts: m.ts, seen: Date.now(),
       verified: sameCoin ? old.verified : null, checkedAt: sameCoin ? old.checkedAt : 0, verifyError: sameCoin ? old.verifyError : null,
       item: sameCoin ? old.item : null, own: from === this.self };
@@ -118,6 +118,14 @@ export class Book {
           else if (!at.unspent) error = 'spent';
           else if (at.address !== row.address || at.value !== row.value) error = 'coin_mismatch';
           else if ([...at.ids].sort().join(',') !== want) error = 'items_mismatch';
+          // The item output gets the first `keep` sats of the coin: every inscription must sit inside them.
+          if (!error) {
+            for (const i of row.items) {
+              const sp = (await this.chain.inscription(i.id)).satpoint ?? '';
+              const cut = sp.lastIndexOf(':');
+              if (sp.slice(0, cut) !== row.outpoint || !(Number(sp.slice(cut + 1)) < row.keep)) { error = 'keep_mismatch'; break; }
+            }
+          }
           row.verified = !error; row.verifyError = error; row.checkedAt = Date.now();
           if (!error && !row.item) row.item = await this.#describe(row).catch(e => { this.log(`classify ${row.items[0].id}: ${e.message}`); return null; });
           if (error === 'spent') this.#rows.delete(id);
@@ -144,7 +152,7 @@ export class Book {
       if (!tx?.status?.confirmed && !tx?.vin) return;
       const outpoint = row?.outpoint;
       const spends = outpoint && tx.vin?.some(v => `${v.txid}:${v.vout}` === outpoint);
-      const pays = row && tx.vout?.some(o => o.scriptpubkey_address === row.payout && o.value === price);
+      const pays = row && tx.vout?.some(o => o.scriptpubkey_address === row.payout && o.value === price + row.value - row.keep);
       if (!spends || !pays) return;
       this.stats?.recordSale({ slug: row.item?.collection?.slug ?? null, listingId: id, price, txid, ts: (tx.status?.block_time ?? Math.floor((ts ?? Date.now()) / 1000)) * 1000,
         item: row.item?.id ?? row.items[0].id });

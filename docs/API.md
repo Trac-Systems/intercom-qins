@@ -11,13 +11,13 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 
 | Tool | Args | Data |
 |---|---|---|
-| `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, gas:{address, sats}, config:{feeBps, feeAddress, seq}}` |
+| `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, funds:{vaults:[{vaultId, address, purpose:"payout"\|"fuel", value, confirmed, state}], sats, feeCoins:{count, sats}, reserve}, config:{feeBps, feeAddress, feeXpub:boolean, seq}}` (`feeAddress` = today's fee address) |
 | `collections` | `{kind:"ordinals"\|"dmt", sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
 | `collection` | `{slug, sort:"price"\|"recent"\|"number", min?, max?, attrs?:{name:value\|[values]}, online?:true, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
 | `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?}` | `{rows:[{kind, listing, price, txid?, ts}]}` |
 | `item` | `{id}` (listing id or inscription id) | `{item:Item, listing:Listing\|null, history:[{kind, price, txid, ts}]}` |
 | `search` | `{q}` | `{collections:[Collection], items:[Listing]}` (q = name, slug, inscription id or number) |
-| `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[Holding]}` (incoming = move-in addresses waiting for their item, shown for a day) |
+| `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[Holding]}` (incoming = move-in addresses waiting for their item, shown for a day; the app's BTC vaults are in `status.funds`) |
 | `trades` | `{active?:true}` | `{rows:[Trade]}` |
 | `watches` | – | `{rows:[{id, slug, below, hits}]}` |
 
@@ -35,10 +35,12 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 | Tool | Args | Data |
 |---|---|---|
 | `move_in_address` | – | `{vaultId, address}`: a fresh sale vault; send exactly one item there. |
-| `list` | `{vaultId, price, payout?, confirm?:true}` | `{listing}`. Refused below 50% of the floor unless `confirm`. `payout` defaults to the last one used; the page fills it from TAP Wallet (`getVaultReceiveAddress({kind:"btc"})`). |
+| `list` | `{vaultId, price, payout?, confirm?:true}` | `{listing}`. Refused below 50% of the floor unless `confirm`. `payout` must be a fresh address (never paid, not used by another listing); the page takes a fresh TAP Wallet BTC vault address (`getVaultReceiveAddress({kind:"btc"})`); without it the app makes a new BTC vault of its own. On a sale the payout gets the price plus the item coin's sats beyond the item's own (its fee reserve). |
 | `reprice` | `{listingId, price, confirm?:true}` | `{listing}` |
 | `delist` | `{listingId}` | `{}` |
-| `move_out` | `{vaultId, to}` | From the page: starts at once. From an agent: `{approval:{id}}`, the person approves it in the page (`approve`). |
+| `move_out` | `{vaultId, to}` | `{txid, feeFrom:"reserve"\|"fee-coin"}`. Items and the app's BTC vaults (`status.funds.vaults`). The fee comes from the coin's reserve, else from a single-use fee coin (made from a BTC vault of the app when needed; the item is topped up to the reserve). No BTC vault: `fuel_needed`. From an agent: `{approval:{id}}`, the person approves it in the page (`approve`). |
+| `fuel_address` | – | `{vaultId, address}`: a BTC vault of the app for fees (reused while waiting, for a day). |
+| `set_reserve` | `{reserve}` (page only) | `{reserve}`: sats added to each bought item and topped up on moves (default 15,000). |
 | `approvals` | – | `{rows:[{id, kind, args, by, ts}]}` (change area `approvals`) |
 | `approve` | `{id, reject?}` (page only) | the result of the approved request, or `{rejected:true}` |
 
@@ -49,12 +51,16 @@ The page supplies the payer from TAP Wallet: `payer = {address, publicKey}` (`ge
 
 | Tool | Args | Data |
 |---|---|---|
-| `quote` | `{listingIds:[…], payer, feerate?}` | `{total, price, fee, networkFee, coinsOk, needsSplit, feerate}` |
-| `buy` | `{listingId, payer, to, feerate?}` | `{trade}` |
-| `buy_many` | `{listingIds:[…], payer, to:[address\|"market", …], feerate?}` | `{trades:[Trade], failed:[{listingId, code, message}], split?:{psbt}}` |
-| `sweep` | `{slug, count, maxPrice, payer, to?:[…], feerate?}` | as `buy_many`, for the `count` cheapest online listings ≤ `maxPrice` |
+| `quote` | `{listingIds:[…], payer, reserve?, feerate?}` | `{total, price, fee, networkFee, reserve, amounts, coinsOk, needsSplit, feerate}` (`amounts`: what each buy needs from one coin) |
+| `buy` | `{listingId, payer, to, change?, reserve?, feerate?}` | `{trade}` |
+| `buy_many` | `{listingIds:[…], payer, to:[address\|"market", …], change?:[address, …], reserve?, feerate?}` | `{trades:[Trade], failed:[{listingId, code, message}], split?:{psbt}}` |
+| `sweep` | `{slug, count, maxPrice, payer, to?:[…], change?:[…], reserve?, feerate?}` | as `buy_many`, for the `count` cheapest online listings ≤ `maxPrice` |
 | `sign_done` | `{tid, psbt}` (page) | `{trade}`: the PSBT signed by TAP Wallet |
 | `cancel` | `{tid}` | `{}` |
+
+`reserve` (sats, default the app's reserve setting, 15,000) is added to the item's coin and paid by the buyer, so the
+item can pay its own later moves. `change` defaults to the payer address; the page passes a fresh TAP Wallet BTC vault
+address per buy, so change lands in a vault.
 
 Every item needs its own destination (a vault address receives one item): `to` is a list with one address per item, or
 `"market"` (a fresh sale vault of this app each time). `split.psbt` (base64) splits the payer's coins into one coin per

@@ -214,7 +214,7 @@ export function render(root) {
     const m = overlay({
       title: 'Move out',
       body: [h('div.buyhead', art(x.item?.art, { cls: 'thumb lg' }), h('div', h('b', itemName(x.item)), h('div.dim', x.listing ? 'This also ends the listing.' : 'Leaves the market.'))), tEl,
-        h('p.dim.small', 'Network fee paid from gas ', tip('Your app pays the network fee from its small gas balance (Settings).'))],
+        h('p.dim.small', 'Network fee from the item’s reserve ', tip('Items carry a small fee reserve. Without one, a single-use fee coin from your app’s BTC vault pays and refills the reserve (Settings).'))],
       foot: [btn],
     });
     paintT(false);

@@ -255,7 +255,7 @@ const handlers = {
   status: () => ({
     running: true, version: '0.1.0', net: 'main', identity: ME.identity, peers: 14, relay: { direct: 11, relayed: 3 },
     selling: { online: params.get('selling') !== 'off', listed: holdings.filter((h) => h.state === 'listed').length, busy: 0, queue: 0 },
-    gas: { address: 'bc1qg4sx8y3m0n2k6v7wq9r5tl0ah3ce5jd2f8pz7u', sats: 18_450 },
+    funds: { vaults: [], sats: 1_284_000, feeCoins: { count: 3, sats: 66_000 }, reserve: 15_000 },
     config: { feeBps, feeAddress: 'bc1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lst5m9w9', seq: 3 },
   }),
   collections: ({ kind = 'ordinals', sort = 'volume', window = '24h', q, limit = 50 }) => {
@@ -329,6 +329,7 @@ const handlers = {
   watch: ({ slug, below }) => { const w = { id: hex(8), slug, below, hits: 0 }; watches.push(w); emit('watches'); return { id: w.id }; },
   unwatch: ({ id }) => { const i = watches.findIndex((w) => w.id === id); if (i >= 0) watches.splice(i, 1); emit('watches'); return {}; },
 
+  fuel_address: () => ({ vaultId: 'fuel1', address: 'bc1qfu3lv4ult9h8w6x2k0n5p7r3s1t9y4z6a8c2e0g4j6m8q0u2w4y6a8c0e2g4' }),
   move_in_address: () => { const h = addHolding(null, 'waiting'); h.hidden = true; return { vaultId: h.vaultId, address: h.address }; },
   list: ({ vaultId, price, payout, confirm }) => {
     const h = holdings.find((x) => x.vaultId === vaultId) || fail('not_found', 'Unknown vault');
@@ -384,7 +385,8 @@ const handlers = {
     const price = ls.reduce((a, l) => a + l.price, 0);
     const fee = ls.reduce((a, l) => a + feeOf(l.price), 0);
     const networkFee = ls.length * netFeeOf(feerate);
-    return { total: price + fee + networkFee, price, fee, networkFee, coinsOk: true, needsSplit: false, feerate };
+    const reserve = ls.length * 15_000;
+    return { total: price + fee + networkFee + reserve, price, fee, networkFee, reserve, coinsOk: true, needsSplit: false, feerate };
   },
   buy: ({ listingId, payer }) => {
     if (!payer?.address) fail('no_payer', 'Connect TAP Wallet first.');

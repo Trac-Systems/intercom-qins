@@ -4,7 +4,8 @@
 import { randomBytes } from 'node:crypto';
 import * as bitcoin from 'bitcoinjs-lib';
 import { Tx } from '@qord/vault-core';
-import { buildTrade, toPsbt, checkSkeleton, checkBuyerSigned, finalTx, scriptType, feeFor, DUST, networkOf } from './tradetx.js';
+import { buildTrade, toPsbt, checkSkeleton, checkBuyerSigned, finalTx, scriptType, feeFor, DUST, MAX_RESERVE, networkOf } from './tradetx.js';
+import { feeAddressFor, feeAddressesOk } from './feeaddr.js';
 
 export const TAKE_TTL = 15 * 60_000;
 export const PSBT_TTL = 10 * 60_000;
@@ -74,7 +75,8 @@ export class SellerDesk {
     const tid = p.tid;
     if (this.#byTid.has(tid)) return;
     if (!hex64.test(p.listing ?? '') || !int(p.price, 546) || !int(p.feerate, 1, 2000) || !Array.isArray(p.coins) ||
-      !p.coins.length || p.coins.length > 20 || typeof p.to !== 'string' || typeof p.change !== 'string' || !int(p.exp, 1)) {
+      !p.coins.length || p.coins.length > 20 || typeof p.to !== 'string' || typeof p.change !== 'string' || !int(p.exp, 1) || !int(p.reserve ?? 0, 0, MAX_RESERVE) ||
+      typeof p.feeAddress !== 'string') {
       return this.#refuse(from, tid, 'bad_request', 'malformed take');
     }
     if (p.exp < Date.now()) return this.#refuse(from, tid, 'expired', 'take expired');
@@ -82,13 +84,13 @@ export class SellerDesk {
     if (!row) return this.#refuse(from, tid, 'delisted', 'not listed');
     if (row.listing.price !== p.price) return this.#refuse(from, tid, 'price_changed', `price is ${row.listing.price}`);
     const cfg = market.config;
-    if (p.feeBps !== cfg.feeBps || p.feeAddress !== cfg.feeAddress[net]) return this.#refuse(from, tid, 'config_mismatch', JSON.stringify({ feeBps: cfg.feeBps, seq: cfg.seq }));
+    if (p.feeBps !== cfg.feeBps || !feeAddressesOk(cfg, net).includes(p.feeAddress)) return this.#refuse(from, tid, 'config_mismatch', JSON.stringify({ feeBps: cfg.feeBps, seq: cfg.seq }));
     const recent = (this.#abandoned.get(from) ?? []).filter(ts => Date.now() - ts < 24 * 3600_000);
     if (recent.length >= 6) return this.#refuse(from, tid, 'rate_limited', 'too many abandoned takes');
     const mine = [...this.#waiting.values()].flat().filter(x => x.buyer === from).length + [...this.#active.values()].filter(x => x.buyer === from).length;
     if (mine >= 3) return this.#refuse(from, tid, 'rate_limited', 'too many takes waiting');
     const take = { tid, buyer: from, listingId: p.listing, vaultId: row.id, price: p.price, feerate: p.feerate, coins: p.coins,
-      to: p.to, change: p.change, exp: p.exp, state: 'queued', ts: Date.now(), side: 'sell' };
+      to: p.to, change: p.change, reserve: p.reserve ?? 0, feeAddress: p.feeAddress, exp: p.exp, state: 'queued', ts: Date.now(), side: 'sell' };
     if ([...(this.#waiting.get(p.listing) ?? [])].some(x => x.buyer === from) || this.#active.get(p.listing)?.buyer === from) {
       return this.#refuse(from, tid, 'rate_limited', 'one take per listing');
     }
@@ -123,8 +125,8 @@ export class SellerDesk {
       const lock = vaults.lock(row.id);
       const cfg = market.config;
       const built = buildTrade({ net, vault: { txid: row.coin.txid, vout: row.coin.vout, value: row.coin.value, witnessBytes: lock.witnessWeight() },
-        coins: take.coins, to: take.to, payout: row.listing.payout, price: take.price, feeBps: cfg.feeBps, feeAddress: cfg.feeAddress[net],
-        change: take.change, feerate: take.feerate });
+        coins: take.coins, to: take.to, payout: row.listing.payout, price: take.price, feeBps: cfg.feeBps, feeAddress: take.feeAddress,
+        change: take.change, feerate: take.feerate, keep: row.listing.keep, reserve: take.reserve });
       take.tx = built.tx; take.fee = built.fee; take.networkFee = built.networkFee;
       take.abort = new AbortController();
       vaults.update(row.id, { state: 'trading' });
@@ -243,18 +245,19 @@ export class BuyerDesk {
     return s;
   }
 
-  async start({ listing, payer, to, feerate, coins }) {
+  async start({ listing, payer, to, change, reserve = 0, feerate, coins }) {
     const { link, market, net } = this.ctx;
     const cfg = market.config;
     const tid = randomBytes(16).toString('hex');
-    const trade = { tid, side: 'buy', listingId: listing.id, listing: { id: listing.id, outpoint: listing.outpoint, value: listing.value, payout: listing.payout, price: listing.price, item: listing.item },
+    change = change ?? payer.address;
+    const trade = { tid, side: 'buy', listingId: listing.id, listing: { id: listing.id, outpoint: listing.outpoint, value: listing.value, keep: listing.keep, payout: listing.payout, price: listing.price, item: listing.item },
       seller: listing.seller, price: listing.price, fee: feeFor(listing.price, cfg.feeBps) >= DUST ? feeFor(listing.price, cfg.feeBps) : 0,
-      feeBps: cfg.feeBps, feeAddress: cfg.feeAddress[net], feerate, coins, to, change: payer.address, state: 'asking', ts: Date.now(), exp: Date.now() + TAKE_TTL };
+      feeBps: cfg.feeBps, feeAddress: feeAddressFor(cfg, net), feerate, coins, to, change, reserve, state: 'asking', ts: Date.now(), exp: Date.now() + TAKE_TTL };
     this.#byTid.set(tid, trade);
     await link.join(listing.seller);
     trade.joined = true;
     link.send(listing.seller, listing.seller, { t: 'take', tid, listing: listing.id, price: listing.price, feeBps: trade.feeBps,
-      feeAddress: trade.feeAddress, feerate, coins, to, change: payer.address, exp: trade.exp });
+      feeAddress: trade.feeAddress, feerate, coins, to, change, reserve, exp: trade.exp });
     trade.timer = setTimeout(() => { if (trade.state === 'asking') this.#fail(trade, 'offline', 'the seller did not answer'); }, REPLY_WAIT).unref();
     this.ctx.onChange('trades');
     return this.view(trade);

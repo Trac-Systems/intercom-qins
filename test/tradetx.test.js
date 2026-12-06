@@ -25,10 +25,13 @@ for (const kind of ['p2wpkh', 'p2tr']) {
     const payout = bitcoin.payments.p2wpkh({ pubkey: signer(priv(99)).publicKey, network }).address;
     const feeAddress = bitcoin.payments.p2wpkh({ pubkey: signer(priv(98)).publicKey, network }).address;
     const to = lock.address('test');
-    const listing = { outpoint: 'bb'.repeat(32) + ':0', value: 10000, payout, price: 100000 };
-    const take = { coins, to, change: pay.address, feerate: 3 };
+    const listing = { outpoint: 'bb'.repeat(32) + ':0', value: 10000, keep: 546, payout, price: 100000 };
+    const take = { coins, to, change: pay.address, feerate: 3, reserve: 15000 };
     const built = buildTrade({ net, vault: { txid: 'bb'.repeat(32), vout: 0, value: 10000, witnessBytes: lock.witnessWeight() },
-      coins, to, payout, price: 100000, feeBps: 150, feeAddress, change: pay.address, feerate: 3 });
+      coins, to, payout, price: 100000, feeBps: 150, feeAddress, change: pay.address, feerate: 3, keep: 546, reserve: 15000 });
+    // item + the buyer's reserve; the seller's payout gets the price + the coin's sats beyond the item
+    assert.equal(Number(built.tx.outputs[0].value), 546 + 15000);
+    assert.equal(Number(built.tx.outputs[1].value), 100000 + 10000 - 546);
     assert.equal(built.fee, 1500);
     const { tx } = built;
     tx.inputs[0].sequence = 0x80000001;
@@ -36,6 +39,7 @@ for (const kind of ['p2wpkh', 'p2tr']) {
     const psbtB64 = toPsbt(tx, { net, vaultScript: lock.outputScript(), vaultValue: 10000, coins });
     const checked = checkSkeleton(psbtB64, { net, take, listing, feeAddress, feeBps: 150 });
     assert.equal(checked.fee, 1500);
+    assert.throws(() => checkSkeleton(psbtB64, { net, take: { ...take, reserve: 0 }, listing, feeAddress, feeBps: 150 }), /output 0 differs/);
     assert.ok(checked.networkFee > 0);
     // buyer signs input 1 like TAP Wallet does (sign + finalize own inputs only)
     const psbt = bitcoin.Psbt.fromBase64(psbtB64, { network });

@@ -37,6 +37,7 @@ export function feeRows(q) {
     h('div.kv', h('span', 'Price'), h('span.r', price(q.price))),
     h('div.kv', h('span', `Market fee ${fee / 100}%`), h('span.r', price(q.fee))),
     h('div.kv', h('span', 'Network fee', tip(`About ${q.feerate} sat/vB. Paid to miners.`)), h('span.r', price(q.networkFee))),
+    q.reserve ? h('div.kv', h('span', 'Fee reserve', tip('Stays with the item in your vault and pays its later moves.')), h('span.r', price(q.reserve))) : null,
     h('div.kv.total', h('span', 'Total'), h('span.r', price(q.total))));
 }
 
@@ -64,7 +65,8 @@ export async function buyOne(l) {
     btn.disabled = true; mount(btn, spinner(), 'Starting');
     try {
       const to = await dest.resolve();
-      const { trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to });
+      const change = (await wallet.receiveAddress('btc'))?.address;
+      const { trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to, change });
       m.close();
       const t = await import('./trades.js');
       t.track([trade]);

@@ -211,10 +211,15 @@ export function openSettings() {
         kv('Market fee', `${s.config.feeBps / 100} %`, 'Paid by the buyer on top of the price.'),
         kv('Identity', h('span.mono', short(s.identity, 8, 6)), 'Your app’s public key. Buyers see your listings under it.'),
         kv('Version', s.version))));
-    body.push(h('div.sect', h('div.label', 'Gas', tip('A small BTC balance your app uses to pay network fees when it moves items out of the market. Top it up if it runs low.')),
+    const f = s.funds || { sats: 0, feeCoins: { count: 0 }, reserve: 0 };
+    const fuelEl = h('div.mt');
+    body.push(h('div.sect', h('div.label', 'App BTC', tip('Sale proceeds and fuel, kept in vaults of your app. Move them to your TAP Wallet vault from My items.')),
       h('div.card.pad',
-        kv('Balance', h('span', { tip: sats(s.gas.sats) }, btc(s.gas.sats) + ' BTC')),
-        h('div.mt', copyField(s.gas.address, 'Gas address')))));
+        kv('In vaults', h('span', { tip: sats(f.sats) }, btc(f.sats) + ' BTC')),
+        kv('Fee coins', `${f.feeCoins.count} ready`, 'Single-use coins that pay a move’s network fee when an item has no reserve. Made from a vault when needed.'),
+        kv('Fee reserve', h('span', { tip: sats(f.reserve) }, btc(f.reserve) + ' BTC'), 'Added to every item you buy so it can pay its own moves.'),
+        fuelEl)));
+    tool('fuel_address', {}).then((r) => { if (r?.address) mount(fuelEl, copyField(r.address, 'Fuel vault address')); }).catch(() => {});
   } else {
     body.push(h('p.muted', 'The market app is not answering.'));
   }
