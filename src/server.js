@@ -22,7 +22,7 @@ const httpCode = code => status[code] ?? 400;
 const pageDir = fileURLToPath(new URL('../page/', import.meta.url));
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.json': 'application/json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.ico': 'image/x-icon', '.json': 'application/json',
 };
 export const TOKEN_FILES = { owner: 'owner-token', agent: 'control-token', stop: 'stop-token' };
 class ApiError extends Error { constructor(code, message) { super(message); this.code = code; } }

@@ -27,7 +27,8 @@ export const TOOLS = [
   { name: 'approvals', who: 'all', description: 'Pending agent requests that wait for the person.', inputSchema: obj() },
   { name: 'quote', who: 'all', description: 'Total cost of buying listings: price + market fee + network fee, and whether the coins suffice.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, feerate: int }, ['listingIds', 'payer']) },
   { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, feerate: int, maxPrice: int }, ['listingId', 'payer']) },
-  { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: str, feerate: int }, ['slug', 'count', 'maxPrice', 'payer']) },
+  { name: 'buy_many', who: 'all', description: 'Start buying several listings at once, each to its own address (to[i] or "market"). Needs the person\'s TAP Wallet signature.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, to: { type: 'array', items: str }, feerate: int }, ['listingIds', 'payer']) },
+  { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: { type: 'array', items: str }, feerate: int }, ['slug', 'count', 'maxPrice', 'payer']) },
   { name: 'sign_done', who: 'owner', description: 'Hand back the PSBT TAP Wallet signed (page only).', inputSchema: obj({ tid: str, psbt: str }, ['tid', 'psbt']) },
   { name: 'cancel', who: 'all', description: 'Cancel a buy that is not signed yet.', inputSchema: obj({ tid: str }, ['tid']) },
   { name: 'watch', who: 'all', description: 'Alert when a collection has an online listing below a price (sats).', inputSchema: obj({ slug: str, below: int }, ['slug', 'below']) },
@@ -57,7 +58,7 @@ async function collectionRows(market, { kind = 'ordinals', sort = 'volume', wind
     const floor = online.length ? Math.min(...online.map(l => l.price)) : null;
     const s = market.stats?.summary(slug, window, { floor, listed: online.length }) ?? {};
     rows.push({ slug, name: g.collection.name ?? slug, kind, image: g.art ?? null, verified: g.collection.verified ?? 'rule',
-      floor, change24h: s.change24h ?? null, volume: s.volume ?? 0, sales: s.sales ?? 0, listed: online.length, supply: g.collection.supply ?? null, chart: s.chart ?? [] });
+      floor, change24h: s.change24h ?? null, change: s.change ?? s.change24h ?? null, volume: s.volume ?? 0, sales: s.sales ?? 0, listed: online.length, supply: g.collection.supply ?? null, chart: s.chart ?? [] });
   }
   if (q) { const n = q.toLowerCase(); rows = rows.filter(r => r.name.toLowerCase().includes(n) || r.slug.includes(n)); }
   const key = { volume: r => r.volume, floor: r => r.floor ?? 0, sales: r => r.sales, listed: r => r.listed, change: r => r.change24h ?? -1e9 }[sort] ?? (r => r.volume);
@@ -74,7 +75,11 @@ async function collectionView(market, { slug, sort = 'price', min, max, attrs, o
   }
   if (Number.isSafeInteger(min)) ls = ls.filter(l => l.price >= min);
   if (Number.isSafeInteger(max)) ls = ls.filter(l => l.price <= max);
-  if (attrs && typeof attrs === 'object') for (const [k, v] of Object.entries(attrs)) ls = ls.filter(l => (l.item?.attrs ?? []).some(a => a.name === k && String(a.value) === String(v)));
+  // Several values of one attribute: any of them (OR); different attributes: all (AND).
+  if (attrs && typeof attrs === 'object') for (const [k, v] of Object.entries(attrs)) {
+    const want = new Set((Array.isArray(v) ? v : [v]).map(String));
+    ls = ls.filter(l => (l.item?.attrs ?? []).some(a => a.name === k && want.has(String(a.value))));
+  }
   const key = { price: (a, b) => a.price - b.price, recent: (a, b) => b.ts - a.ts, number: (a, b) => (a.item?.number ?? 1e12) - (b.item?.number ?? 1e12) }[sort] ?? ((a, b) => a.price - b.price);
   ls.sort(key);
   const all = await collectionRows(market, { kind: ls[0]?.item?.collection?.kind ?? (slug?.startsWith('dmt-') ? 'dmt' : 'ordinals'), limit: 10_000 });
@@ -141,6 +146,7 @@ export async function callTool(market, caller, name, args = {}) {
       return market.buy(rest);
     }
     case 'sweep': return market.sweep(args);
+    case 'buy_many': return market.buyMany(args);
     case 'sign_done': return { trade: market.buyer.signed(args.tid, args.psbt) };
     case 'cancel': return { trade: market.buyer.cancel(args.tid) };
     case 'watch': {

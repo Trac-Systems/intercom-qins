@@ -1,7 +1,7 @@
 # Local API (v1)
 
 The app listens on 127.0.0.1 only. The page (opened with a one-time ticket, `qord open`) and agents (MCP) call the
-same tools: `POST /api/v1/tools/<name>` with a JSON object; the answer is `{"ok":true,"data":…}` or
+same tools: `POST /api/v1/tools/<name>` with a JSON object (a page session can mint a ticket for a new tab with `POST /api/v1/ticket` → `{url}`); the answer is `{"ok":true,"data":…}` or
 `{"ok":false,"error":{"code","message"}}`. `GET /api/v1/status` returns the status tool's data. `GET /api/v1/events`
 is a server-sent event stream: `change` events carry `{"areas":["book","trades","vaults","config","status"],"revision"}`.
 
@@ -13,20 +13,20 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 |---|---|---|
 | `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, gas:{address, sats}, config:{feeBps, feeAddress, seq}}` |
 | `collections` | `{kind:"ordinals"\|"dmt", sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
-| `collection` | `{slug, sort:"price"\|"recent"\|"number", min?, max?, attrs?:{name:value}, online?:true, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
+| `collection` | `{slug, sort:"price"\|"recent"\|"number", min?, max?, attrs?:{name:value\|[values]}, online?:true, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
 | `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?}` | `{rows:[{kind, listing, price, txid?, ts}]}` |
 | `item` | `{id}` (listing id or inscription id) | `{item:Item, listing:Listing\|null, history:[{kind, price, txid, ts}]}` |
-| `search` | `{q}` | `{collections:[Collection], items:[Item]}` (q = name, slug, inscription id or number) |
-| `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[{address, txid, confirmations}]}` |
+| `search` | `{q}` | `{collections:[Collection], items:[Listing]}` (q = name, slug, inscription id or number) |
+| `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[Holding]}` (incoming = move-in addresses waiting for their item, shown for a day) |
 | `trades` | `{active?:true}` | `{rows:[Trade]}` |
 | `watches` | – | `{rows:[{id, slug, below, hits}]}` |
 
-`Collection`: `{slug, name, kind, image:Art, verified:"onchain"|"curated"|"rule", floor, change24h, volume, sales, listed, owners?, supply?, chart:[{t, floor}]}`.
+`Collection`: `{slug, name, kind, image:Art, verified:"onchain"|"curated"|"rule", floor, change24h, change, volume, sales, listed, owners?, supply?, chart:[{t, floor}]}` (`change`, `volume`, `sales` over the requested window).
 `Art`: `{type:"inscription"|"dmt", preview:"<url to an HTML preview for a sandboxed iframe>", content?:"<url>", contentType?}`
   (ordinals: `https://ord-tw.tap-hosting.xyz/preview/<id>`; DMT: `https://dmt.tapalytics.xyz/render/<script>/<mint>`).
 `Item`: `{id, number, art:Art, collection:{slug,name}|null, attrs:[{name,value}], outpoint, value}`.
 `Listing`: `{id, item:Item, price, seller:{identity, online, seenSec, busy, queue}, payout, ts, own:boolean}`.
-`Holding`: `{vaultId, address, item:Item|null, outpoint|null, value, listing:Listing|null, state:"waiting"|"ready"|"listed"|"trading"|"moving"}`.
+`Holding`: `{vaultId, address, item:Item|null, outpoint|null, value, listing:Listing|null, state:"waiting"|"ready"|"listed"|"trading"|"moving", confirmed, needsRevault:{reason, error}|null}`.
 `Trade`: `{tid, side:"buy"|"sell", listing, price, fee, networkFee, state, eta?, psbt?, txid?, error?, ts}`;
   states: `asking → queued → grinding → sign → signed → broadcast → confirmed`, or `failed`/`cancelled`.
 
@@ -39,7 +39,8 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 | `reprice` | `{listingId, price, confirm?:true}` | `{listing}` |
 | `delist` | `{listingId}` | `{}` |
 | `move_out` | `{vaultId, to}` | From the page: starts at once. From an agent: `{approval:{id}}`, the person approves it in the page (`approve`). |
-| `approve` | `{id}` (page only) | `{}` |
+| `approvals` | – | `{rows:[{id, kind, args, by, ts}]}` (change area `approvals`) |
+| `approve` | `{id, reject?}` (page only) | the result of the approved request, or `{rejected:true}` |
 
 ## Buy
 
@@ -50,13 +51,18 @@ The page supplies the payer from TAP Wallet: `payer = {address, publicKey}` (`ge
 |---|---|---|
 | `quote` | `{listingIds:[…], payer, feerate?}` | `{total, price, fee, networkFee, coinsOk, needsSplit, feerate}` |
 | `buy` | `{listingId, payer, to, feerate?}` | `{trade}` |
-| `sweep` | `{slug, count, maxPrice, payer, to, feerate?}` | `{trades:[Trade], split?:{psbt}}` (sign `split` first, wait 1 confirmation) |
+| `buy_many` | `{listingIds:[…], payer, to:[address\|"market", …], feerate?}` | `{trades:[Trade], failed:[{listingId, code, message}], split?:{psbt}}` |
+| `sweep` | `{slug, count, maxPrice, payer, to?:[…], feerate?}` | as `buy_many`, for the `count` cheapest online listings ≤ `maxPrice` |
 | `sign_done` | `{tid, psbt}` (page) | `{trade}`: the PSBT signed by TAP Wallet |
 | `cancel` | `{tid}` | `{}` |
 
-Agents may call `quote`, `buy` and `sweep` with `maxPrice`; nothing is spent until the person approves the
+Every item needs its own destination (a vault address receives one item): `to` is a list with one address per item, or
+`"market"` (a fresh sale vault of this app each time). `split.psbt` (base64) splits the payer's coins into one coin per
+buy; the page signs it with TAP Wallet, broadcasts it, and buys again after one confirmation.
+
+Agents may call `quote`, `buy`, `buy_many` and `sweep` with `maxPrice`; nothing is spent until the person approves the
 signature request in TAP Wallet on the open page.
 
 ## Watch
 
-`watch {slug, below}` → `{id}`; `unwatch {id}`. Hits appear in `watches` and as `change` events (`areas:["watches"]`).
+`watch {slug, below}` → `{id}`; `unwatch {id}`; `watches` → `{rows:[{id, slug, below, hits:[{listingId, price, item, ts}]}]}`. Hits appear in `watches` and as `change` events (`areas:["watches"]`).

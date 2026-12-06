@@ -329,21 +329,41 @@ export class Market extends EventEmitter {
     return { trade };
   }
 
+  /** Destination of the i-th item: to[i], a single address only for one item, or a fresh market vault. */
+  #toList(to, n) {
+    if (Array.isArray(to)) {
+      if (to.length !== n) throw err('invalid_argument', 'one destination per item');
+      if (new Set(to.filter(x => x !== 'market')).size !== to.filter(x => x !== 'market').length) throw err('invalid_argument', 'every item needs its own address');
+      return to;
+    }
+    if (n > 1 && to !== undefined && to !== 'market') throw err('invalid_argument', 'every item needs its own address: pass to as a list');
+    return Array(n).fill(to ?? 'market');
+  }
+
+  async buyMany({ listingIds, payer, to, feerate }) {
+    if (!Array.isArray(listingIds) || !listingIds.length || listingIds.length > 20) throw err('invalid_argument', '1 to 20 listings');
+    const dest = this.#toList(to, listingIds.length);
+    payer = this.#payer(payer); feerate = await this.#feerate(feerate);
+    const trades = [], failed = [];
+    for (let i = 0; i < listingIds.length; i++) {
+      try { trades.push((await this.buy({ listingId: listingIds[i], payer, to: dest[i], feerate })).trade); }
+      catch (error) { failed.push({ listingId: listingIds[i], code: error.code ?? 'failed', message: error.message }); }
+    }
+    if (!trades.length && failed.some(f => f.code === 'bad_coins')) {
+      const script = hex(addressScript(payer.address, this.net));
+      const amounts = listingIds.map(id => this.book.get(id)).filter(Boolean).map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee; });
+      return { trades: [], failed, split: await this.splitPsbt({ payer, amounts, feerate }) };
+    }
+    return { trades, failed };
+  }
+
   async sweep({ slug, count, maxPrice, payer, to, feerate }) {
     if (!int(count, 1, 20)) throw err('invalid_argument', 'count 1 to 20');
     if (!int(maxPrice, DUST)) throw err('invalid_argument', 'maxPrice in sats');
-    payer = this.#payer(payer); feerate = await this.#feerate(feerate);
     const pick = this.book.listings({ slug, online: true, includeOwn: false }).filter(l => l.price <= maxPrice && !l.busy).sort((a, b) => a.price - b.price).slice(0, count);
     if (!pick.length) throw err('not_found', 'no online listing under that price');
-    const trades = [], failed = [];
-    for (const l of pick) {
-      try { trades.push((await this.buy({ listingId: l.id, payer, to, feerate })).trade); }
-      catch (error) { failed.push({ listingId: l.id, code: error.code ?? 'failed', message: error.message }); }
-    }
-    if (!trades.length && failed.some(f => f.code === 'bad_coins')) {
-      return { trades: [], failed, split: await this.splitPsbt({ payer, amounts: pick.map(l => { const c = this.#tradeCost(l.price, feerate, hex(addressScript(payer.address, this.net)), 1); return c.price + c.fee + c.networkFee; }), feerate }) };
-    }
-    return { trades, failed };
+    const dest = Array.isArray(to) ? to.slice(0, pick.length) : to;
+    return this.buyMany({ listingIds: pick.map(l => l.id), payer, to: dest, feerate });
   }
 
   /** A PSBT that splits the payer's plain coins into one coin per buy (signed by TAP Wallet, broadcast by the page). */

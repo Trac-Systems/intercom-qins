@@ -5,7 +5,9 @@
   "version": "0.1.0",
   "description": "Quantum ordinals: trade ordinals and DMT collectibles peer to peer between quantum-safe vaults",
   "toolPrefix": "qord",
-  "publisher": { "name": "Trac Systems" },
+  "publisher": {
+    "name": "Trac Systems"
+  },
   "homepage": "https://github.com/Trac-Systems/intercom-qord",
   "license": "MIT",
   "source": {
@@ -14,46 +16,173 @@
     "tag": "v0.1.0",
     "sha256": "TO_BE_FILLED_BY_RELEASE_PACK"
   },
-  "runtime": { "node": ">=22.13", "install": "npm-ci" },
-  "paths": { "data": "{home}/.intercom-qord" },
+  "runtime": {
+    "node": ">=22.13",
+    "install": "npm-ci"
+  },
+  "paths": {
+    "data": "{home}/.intercom-qord"
+  },
   "skill": "SKILL.md",
   "run": {
-    "start": { "argv": ["{node}", "{app}/bin/qord.js", "start", "--data", "{data}"], "mode": "foreground" },
-    "stop": { "argv": ["{node}", "{app}/bin/qord.js", "stop", "--data", "{data}"] },
-    "status": { "argv": ["{node}", "{app}/bin/qord.js", "status", "--data", "{data}"], "json": true, "running": "running" },
-    "logs": { "captured": true },
-    "health": { "argv": ["{node}", "{app}/bin/qord.js", "health", "--data", "{data}"], "expect": "running" }
+    "start": {
+      "argv": [
+        "{node}",
+        "{app}/bin/qord.js",
+        "start",
+        "--data",
+        "{data}"
+      ],
+      "mode": "foreground"
+    },
+    "stop": {
+      "argv": [
+        "{node}",
+        "{app}/bin/qord.js",
+        "stop",
+        "--data",
+        "{data}"
+      ]
+    },
+    "status": {
+      "argv": [
+        "{node}",
+        "{app}/bin/qord.js",
+        "status",
+        "--data",
+        "{data}"
+      ],
+      "json": true,
+      "running": "running"
+    },
+    "logs": {
+      "captured": true
+    },
+    "health": {
+      "argv": [
+        "{node}",
+        "{app}/bin/qord.js",
+        "health",
+        "--data",
+        "{data}"
+      ],
+      "expect": "running"
+    }
   },
   "mcp": {
     "transport": "stdio",
-    "argv": ["{node}", "{app}/bin/qord.js", "mcp", "--data", "{data}", "--for", "agent-hub"],
+    "argv": [
+      "{node}",
+      "{app}/bin/qord.js",
+      "mcp",
+      "--data",
+      "{data}",
+      "--for",
+      "agent-hub"
+    ],
     "startsApp": false
   },
   "dashboard": {
-    "ticket": ["{node}", "{app}/bin/qord.js", "open", "--data", "{data}", "--json", "--for", "agent-hub"]
+    "ticket": [
+      "{node}",
+      "{app}/bin/qord.js",
+      "open",
+      "--data",
+      "{data}",
+      "--json",
+      "--for",
+      "agent-hub"
+    ]
   },
   "secrets": [],
   "permissions": {
-    "network": ["p2p", "localhost", "electrs-tw.tap-hosting.xyz", "ord-tw.tap-hosting.xyz", "electrs-tm.tap-hosting.xyz", "ord-tm.tap-hosting.xyz",
-      "mempool.space", "reader.tapscope.io", "dmt.tapalytics.xyz", "api.tapalytics.xyz", "trac.intern.ungueltig.com",
-      "node1.hyperdht.org", "node2.hyperdht.org", "node3.hyperdht.org"],
+    "network": [
+      "p2p",
+      "localhost",
+      "electrs-tw.tap-hosting.xyz",
+      "ord-tw.tap-hosting.xyz",
+      "electrs-tm.tap-hosting.xyz",
+      "ord-tm.tap-hosting.xyz",
+      "mempool.space",
+      "reader.tapscope.io",
+      "dmt.tapalytics.xyz",
+      "api.tapalytics.xyz",
+      "trac.intern.ungueltig.com",
+      "node1.hyperdht.org",
+      "node2.hyperdht.org",
+      "node3.hyperdht.org"
+    ],
     "money": true,
-    "moneyTools": ["qord_buy", "qord_sweep", "qord_list", "qord_reprice", "qord_move_out"],
-    "files": ["~/.intercom-qord"],
-    "processes": ["open", "xdg-open", "cmd.exe"],
-    "installScripts": ["sodium-native", "udx-native"]
+    "moneyTools": [
+      "qord_buy",
+      "qord_buy_many",
+      "qord_sweep",
+      "qord_list",
+      "qord_reprice",
+      "qord_move_out"
+    ],
+    "files": [
+      "~/.intercom-qord"
+    ],
+    "processes": [
+      "open",
+      "xdg-open",
+      "cmd.exe"
+    ],
+    "installScripts": [
+      "sodium-native",
+      "udx-native"
+    ]
   },
   "panels": [
-    { "type": "number", "title": "Peers", "source": { "status": "peers" } },
-    { "type": "number", "title": "Listed", "source": { "status": "selling.listed" } }
+    {
+      "type": "number",
+      "title": "Peers",
+      "source": {
+        "status": "peers"
+      }
+    },
+    {
+      "type": "number",
+      "title": "Listed",
+      "source": {
+        "status": "selling.listed"
+      }
+    }
   ],
   "install": {
     "agentGuide": "SKILL.md#install-with-agenthub-recommended",
     "checks": [
-      { "label": "Verify local runtime", "argv": ["{node}", "{app}/bin/qord.js", "verify"], "expect": "verified" },
-      { "label": "App answers", "argv": ["{node}", "{app}/bin/qord.js", "health", "--data", "{data}"], "expect": "running" }
+      {
+        "label": "Verify local runtime",
+        "argv": [
+          "{node}",
+          "{app}/bin/qord.js",
+          "verify"
+        ],
+        "expect": "verified"
+      },
+      {
+        "label": "App answers",
+        "argv": [
+          "{node}",
+          "{app}/bin/qord.js",
+          "health",
+          "--data",
+          "{data}"
+        ],
+        "expect": "running"
+      }
     ]
   },
-  "update": { "agentGuide": "SKILL.md#update-with-agenthub", "channel": "github-releases", "keepPrevious": true, "whenIdle": true },
-  "compat": { "hub": ">=0.1 <1", "peers": "qord protocol v1 (docs/PROTOCOL.md)." }
+  "update": {
+    "agentGuide": "SKILL.md#update-with-agenthub",
+    "channel": "github-releases",
+    "keepPrevious": true,
+    "whenIdle": true
+  },
+  "compat": {
+    "hub": ">=0.1 <1",
+    "peers": "qord protocol v1 (docs/PROTOCOL.md)."
+  }
 }
