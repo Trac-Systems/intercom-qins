@@ -49,7 +49,7 @@ export class FeeCoins {
   expect(address, coin) {
     const row = this.#rows.find(r => r.address === address);
     if (!row) return;
-    Object.assign(row, { state: 'ready', coin: { ...coin, confirmed: false } });
+    Object.assign(row, { state: 'ready', coin: { ...coin, confirmed: false, expectedAt: Date.now() } });
     this.#save();
   }
 
@@ -68,7 +68,8 @@ export class FeeCoins {
         } else if (row.state === 'ready' && row.coin) {
           const still = coins.find(c => c.txid === row.coin.txid && c.vout === row.coin.vout);
           if (still && still.confirmed && !row.coin.confirmed) { row.coin.confirmed = true; changed = true; }
-          if (!still && row.coin.confirmed) { row.state = 'spent'; row.spentAt = Date.now(); changed = true; }
+          // Gone: spent (confirmed coin), or a coin we expected whose transaction never made it (after a day).
+          if (!still && (row.coin.confirmed || Date.now() - (row.coin.expectedAt ?? 0) > 86_400_000)) { row.state = 'spent'; row.spentAt = Date.now(); changed = true; }
         }
       } catch {}
     }
