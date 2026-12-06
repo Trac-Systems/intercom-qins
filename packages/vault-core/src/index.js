@@ -8,3 +8,4 @@ export * from './tx.js';
 export * from './lock.js';
 export * from './search.js';
 export { makeFilter, nodeFilter } from './grind.js';
+export * from './proof.js';
