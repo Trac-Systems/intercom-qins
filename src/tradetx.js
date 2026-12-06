@@ -142,7 +142,7 @@ export function checkSkeleton(psbtB64, { net, take, listing, feeAddress, feeBps 
   const networkFee = paid + listing.value - outs.reduce((a, o) => a + o.value, 0);
   const maxFee = Math.ceil(take.feerate * 1.25 * (4 * 10 + 2 + 164 + 4000 + take.coins.reduce((a, c) => a + buyerInputWeight(c.script), 0) + outs.reduce((a, o) => a + outputWeight(o.script), 0)) / 4) + DUST;
   if (networkFee < 0 || networkFee > maxFee) fail('network fee too high');
-  return { fee: fee >= DUST ? fee : 0, networkFee, change, txid: psbt.__CACHE?.__TX?.getId?.() };
+  return { fee: fee >= DUST ? fee : 0, networkFee, change, txid: bitcoin.Transaction.fromBuffer(psbt.data.getTransaction()).getId() };
 }
 
 /** Seller side: the buyer's signed PSBT is the ground transaction with every buyer input finalized and valid. */

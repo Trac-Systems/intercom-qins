@@ -117,10 +117,11 @@ export function makeWasmFilter(job) {
   const H = new Uint32Array(x.memory.buffer, x.hits_ptr(), x.max_hits()), max = x.max_hits();
   return function run(start, count) {
     const out = [];
+    let chunk = 1 << 22;
     for (let at = start; at < start + count;) {
-      const c = Math.min(start + count - at, 1 << 22);
+      const c = Math.min(start + count - at, chunk);
       const n = x.run(at >>> 0, c);
-      if (n > max) throw new Error('too many hits in one call');
+      if (n > max) { chunk = Math.max(1, chunk >> 3); continue; }   // permissive test locks: retry smaller
       for (let i = 0; i < n; i++) out.push(H[i]);
       at += c;
     }

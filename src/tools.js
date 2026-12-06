@@ -1,0 +1,162 @@
+// Tools of docs/API.md: one table for the page (owner session) and agents (MCP). Agents never spend or move value
+// on their own: buys need the person's TAP Wallet signature on the page, moves need the person's approval there.
+import { randomBytes } from 'node:crypto';
+
+const err = (code, message) => Object.assign(new Error(message), { code });
+const str = { type: 'string' };
+const int = { type: 'integer' };
+const obj = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const payer = obj({ address: str, publicKey: str }, ['address']);
+
+export const TOOLS = [
+  { name: 'status', who: 'all', description: 'Market status: network, peers, selling online, listings, gas address, fee config.', inputSchema: obj() },
+  { name: 'collections', who: 'all', description: 'Collections with floor, change, volume, sales and listed counts.', inputSchema: obj({ kind: { enum: ['ordinals', 'dmt'] }, sort: { enum: ['volume', 'floor', 'sales', 'listed', 'change'] }, window: { enum: ['24h', '7d', '30d'] }, q: str, limit: int, cursor: str }) },
+  { name: 'collection', who: 'all', description: 'One collection: listings (cheapest first by default), attribute filters, stats.', inputSchema: obj({ slug: str, sort: { enum: ['price', 'recent', 'number'] }, min: int, max: int, attrs: { type: 'object' }, online: { type: 'boolean' }, limit: int, cursor: str }, ['slug']) },
+  { name: 'activity', who: 'all', description: 'Recent verified sales (and listings) overall or for one collection.', inputSchema: obj({ slug: str, kind: { enum: ['sale', 'list', 'delist'] }, limit: int }) },
+  { name: 'item', who: 'all', description: 'One item by listing id or inscription id: art, collection, attributes, listing, seller presence.', inputSchema: obj({ id: str }, ['id']) },
+  { name: 'search', who: 'all', description: 'Find collections and items by name, slug, inscription id or number.', inputSchema: obj({ q: str }, ['q']) },
+  { name: 'my_items', who: 'all', description: 'Your sale vaults: incoming, ready to sell, listed, moving.', inputSchema: obj() },
+  { name: 'trades', who: 'all', description: 'Your buys and sales with their state.', inputSchema: obj({ active: { type: 'boolean' } }) },
+  { name: 'watches', who: 'all', description: 'Your price watches and their hits.', inputSchema: obj() },
+  { name: 'move_in_address', who: 'all', description: 'A fresh sale-vault address. Send exactly one item there (from TAP Wallet).', inputSchema: obj() },
+  { name: 'list', who: 'all', description: 'List an item of a ready sale vault at a price in sats. Below half the floor needs confirm:true.', inputSchema: obj({ vaultId: str, price: int, payout: str, confirm: { type: 'boolean' } }, ['vaultId', 'price']) },
+  { name: 'reprice', who: 'all', description: 'Change the price of your listing (sats).', inputSchema: obj({ listingId: str, price: int, confirm: { type: 'boolean' } }, ['listingId', 'price']) },
+  { name: 'delist', who: 'all', description: 'Take your listing down (free).', inputSchema: obj({ listingId: str }, ['listingId']) },
+  { name: 'move_out', who: 'all', description: 'Move an item out of its sale vault to an address. From an agent this waits for the person to approve it in the market page.', inputSchema: obj({ vaultId: str, to: str }, ['vaultId', 'to']) },
+  { name: 'approve', who: 'owner', description: 'Approve a pending agent request (page only).', inputSchema: obj({ id: str, reject: { type: 'boolean' } }, ['id']) },
+  { name: 'approvals', who: 'all', description: 'Pending agent requests that wait for the person.', inputSchema: obj() },
+  { name: 'quote', who: 'all', description: 'Total cost of buying listings: price + market fee + network fee, and whether the coins suffice.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, feerate: int }, ['listingIds', 'payer']) },
+  { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, feerate: int, maxPrice: int }, ['listingId', 'payer']) },
+  { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: str, feerate: int }, ['slug', 'count', 'maxPrice', 'payer']) },
+  { name: 'sign_done', who: 'owner', description: 'Hand back the PSBT TAP Wallet signed (page only).', inputSchema: obj({ tid: str, psbt: str }, ['tid', 'psbt']) },
+  { name: 'cancel', who: 'all', description: 'Cancel a buy that is not signed yet.', inputSchema: obj({ tid: str }, ['tid']) },
+  { name: 'watch', who: 'all', description: 'Alert when a collection has an online listing below a price (sats).', inputSchema: obj({ slug: str, below: int }, ['slug', 'below']) },
+  { name: 'unwatch', who: 'all', description: 'Remove a watch.', inputSchema: obj({ id: str }, ['id']) },
+  { name: 'backup', who: 'owner', description: 'Write a backup of all sale-vault keys to a private file in the data directory.', inputSchema: obj() },
+];
+
+export function toolsFor(caller) {
+  return TOOLS.filter(t => t.who === 'all' || caller.kind === 'owner').map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+}
+
+const WINDOWS = { '24h': 24 * 3600_000, '7d': 7 * 24 * 3600_000, '30d': 30 * 24 * 3600_000 };
+
+async function collectionRows(market, { kind = 'ordinals', sort = 'volume', window = '7d', q, limit = 50, cursor } = {}) {
+  const groups = new Map();
+  for (const l of market.book.listings({})) {
+    const c = l.item?.collection;
+    if (!c || c.kind !== kind) continue;
+    let g = groups.get(c.slug);
+    if (!g) { g = { collection: c, listings: [], art: l.item.art }; groups.set(c.slug, g); }
+    g.listings.push(l);
+  }
+  for (const c of (await market.collections.known?.(kind).catch?.(() => []) ?? [])) if (!groups.has(c.slug)) groups.set(c.slug, { collection: c, listings: [], art: c.image ?? null });
+  let rows = [];
+  for (const [slug, g] of groups) {
+    const online = g.listings.filter(l => l.online);
+    const floor = online.length ? Math.min(...online.map(l => l.price)) : null;
+    const s = market.stats?.summary(slug, window, { floor, listed: online.length }) ?? {};
+    rows.push({ slug, name: g.collection.name ?? slug, kind, image: g.art ?? null, verified: g.collection.verified ?? 'rule',
+      floor, change24h: s.change24h ?? null, volume: s.volume ?? 0, sales: s.sales ?? 0, listed: online.length, supply: g.collection.supply ?? null, chart: s.chart ?? [] });
+  }
+  if (q) { const n = q.toLowerCase(); rows = rows.filter(r => r.name.toLowerCase().includes(n) || r.slug.includes(n)); }
+  const key = { volume: r => r.volume, floor: r => r.floor ?? 0, sales: r => r.sales, listed: r => r.listed, change: r => r.change24h ?? -1e9 }[sort] ?? (r => r.volume);
+  rows.sort((a, b) => key(b) - key(a) || b.listed - a.listed);
+  const start = Number(cursor ?? 0) || 0;
+  return { rows: rows.slice(start, start + Math.min(limit, 200)), nextCursor: start + limit < rows.length ? String(start + limit) : null };
+}
+
+async function collectionView(market, { slug, sort = 'price', min, max, attrs, online = true, limit = 60, cursor }) {
+  let ls = market.book.listings({ slug, online });
+  const attrCounts = new Map();
+  for (const l of ls) for (const a of l.item?.attrs ?? []) {
+    const m = attrCounts.get(a.name) ?? new Map(); m.set(a.value, (m.get(a.value) ?? 0) + 1); attrCounts.set(a.name, m);
+  }
+  if (Number.isSafeInteger(min)) ls = ls.filter(l => l.price >= min);
+  if (Number.isSafeInteger(max)) ls = ls.filter(l => l.price <= max);
+  if (attrs && typeof attrs === 'object') for (const [k, v] of Object.entries(attrs)) ls = ls.filter(l => (l.item?.attrs ?? []).some(a => a.name === k && String(a.value) === String(v)));
+  const key = { price: (a, b) => a.price - b.price, recent: (a, b) => b.ts - a.ts, number: (a, b) => (a.item?.number ?? 1e12) - (b.item?.number ?? 1e12) }[sort] ?? ((a, b) => a.price - b.price);
+  ls.sort(key);
+  const all = await collectionRows(market, { kind: ls[0]?.item?.collection?.kind ?? (slug?.startsWith('dmt-') ? 'dmt' : 'ordinals'), limit: 10_000 });
+  const info = all.rows.find(r => r.slug === slug) ?? (await market.collections.info?.(slug).catch(() => null)) ?? { slug, name: slug };
+  const start = Number(cursor ?? 0) || 0;
+  return { collection: info, listings: ls.slice(start, start + Math.min(limit, 200)).map(l => market.listingView(l)),
+    attrs: [...attrCounts].map(([name, m]) => ({ name, values: [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count) })),
+    nextCursor: start + limit < ls.length ? String(start + limit) : null };
+}
+
+export async function callTool(market, caller, name, args = {}) {
+  const def = TOOLS.find(t => t.name === name);
+  if (!def || (def.who === 'owner' && caller.kind !== 'owner')) throw err('not_found', 'Unknown tool');
+  const page = caller.kind === 'owner';
+  switch (name) {
+    case 'status': return market.status();
+    case 'collections': return collectionRows(market, args);
+    case 'collection': return collectionView(market, args);
+    case 'activity': return { rows: market.stats?.activity({ slug: args.slug, limit: Math.min(args.limit ?? 50, 200) }) ?? [] };
+    case 'item': {
+      const l = market.book.get(args.id) ?? market.book.byItem(args.id);
+      if (l) return { item: l.item, listing: market.listingView(l), history: market.stats?.activity({ item: l.item?.id, limit: 20 }) ?? [] };
+      const c = await market.collections.classify(args.id).catch(() => null);
+      const meta = await market.chain.inscription(args.id).catch(() => null);
+      if (!meta) throw err('not_found', 'unknown item');
+      return { item: { id: args.id, number: meta.number, art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [], outpoint: meta.outpoint ?? null, value: null }, listing: null, history: [] };
+    }
+    case 'search': {
+      const q = String(args.q ?? '').trim();
+      if (!q) return { collections: [], items: [] };
+      const cols = [...(await collectionRows(market, { kind: 'ordinals', q, limit: 10 })).rows, ...(await collectionRows(market, { kind: 'dmt', q, limit: 10 })).rows];
+      const items = market.book.listings({}).filter(l => l.item && (l.item.id === q || String(l.item.number) === q.replace(/^#/, ''))).slice(0, 10).map(l => market.listingView(l));
+      return { collections: cols, items };
+    }
+    case 'my_items': return market.myItems();
+    case 'trades': return market.trades(args);
+    case 'watches': return { rows: market.watchesList };
+    case 'move_in_address': { const v = market.vaults.create({ purpose: 'sale' }); market.changed('vaults'); return { vaultId: v.vaultId, address: v.address }; }
+    case 'list': return market.list(args);
+    case 'reprice': return market.reprice(args);
+    case 'delist': return market.delist(args);
+    case 'move_out': {
+      if (page) return market.moveOut(args);
+      const id = randomBytes(8).toString('hex');
+      market.vaults.row(args.vaultId);
+      market.approvals.set(id, { id, kind: 'move_out', args: { vaultId: args.vaultId, to: args.to }, by: caller.id ?? caller.kind, ts: Date.now() });
+      market.changed('approvals');
+      return { approval: { id, waitsFor: 'the person approves it in the market page' } };
+    }
+    case 'approvals': return { rows: [...market.approvals.values()] };
+    case 'approve': {
+      const a = market.approvals.get(args.id);
+      if (!a) throw err('not_found', 'unknown request');
+      market.approvals.delete(args.id);
+      market.changed('approvals');
+      if (args.reject) return { rejected: true };
+      if (a.kind === 'move_out') return market.moveOut(a.args);
+      throw err('invalid_argument', 'unknown request kind');
+    }
+    case 'quote': return market.quote(args);
+    case 'buy': {
+      if (Number.isSafeInteger(args.maxPrice)) { const l = market.book.get(args.listingId); if (l && l.price > args.maxPrice) throw err('price_changed', `price is ${l.price}`); }
+      const { maxPrice, ...rest } = args;
+      return market.buy(rest);
+    }
+    case 'sweep': return market.sweep(args);
+    case 'sign_done': return { trade: market.buyer.signed(args.tid, args.psbt) };
+    case 'cancel': return { trade: market.buyer.cancel(args.tid) };
+    case 'watch': {
+      if (typeof args.slug !== 'string' || !Number.isSafeInteger(args.below)) throw err('invalid_argument', 'slug and below (sats)');
+      const w = { id: randomBytes(6).toString('hex'), slug: args.slug, below: args.below, hits: [] };
+      market.watchesList.push(w); market.saveWatches(); return { id: w.id };
+    }
+    case 'unwatch': market.watchesList = market.watchesList.filter(w => w.id !== args.id); market.saveWatches(); return {};
+    case 'backup': return market.vaults.backup(market.dataDir + '/backup-' + Date.now() + '.json');
+    default: throw err('not_found', 'Unknown tool');
+  }
+}
+
+export function errorResult(error) {
+  const known = ['unauthorized', 'forbidden', 'not_found', 'invalid_argument', 'conflict', 'too_large', 'unsupported_media_type', 'bad_host',
+    'rate_limited', 'bad_coins', 'bad_psbt', 'offline', 'gas_needed', 'confirm_needed', 'price_changed', 'unavailable', 'delisted'];
+  const code = known.includes(error?.code) ? error.code : 'internal';
+  return { ok: false, error: { code, message: code === 'internal' ? 'Internal error' : String(error.message ?? code) } };
+}
