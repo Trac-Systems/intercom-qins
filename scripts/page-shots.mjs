@@ -94,7 +94,7 @@ const scenarios = [
   ['activity', '?mock=1#/activity', async (p) => { await p.waitForSelector('.act-row'); }],
   ['frame', '?mock=1&frame=1#/c/hash-moths', async (p) => { await p.waitForSelector('.icard'); }],
   ['settings', '?mock=1&connected=1#/ordinals', async (p) => { await wait(400); await p.evaluate(() => import('./app.js').then((m) => m.openSettings())); await p.waitForSelector('.drawer'); await wait(300); }],
-  ['search', '?mock=1#/ordinals', async (p) => { await wait(300); await p.keyboard.press('Meta+k'); await p.waitForSelector('.sr-input'); await p.keyboard.type('mo'); await wait(600); }],
+  ['search', '?mock=1#/ordinals', async (p) => { await wait(300); await p.keyboard.press('Meta+k'); await p.waitForSelector('.sr-input'); await wait(150); await p.fill('.sr-input', 'mo'); await wait(700); }],
 ];
 
 browser = await chromium.launch({ headless: true, args: ['--no-first-run'] });
