@@ -1,0 +1,14 @@
+{
+  "name": "@qord/vault-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PQSB quantum-safe vault core shared with TAP Wallet (P2WSH pin locks, BIP143 search, fast Node grinder)",
+  "main": "src/index.js",
+  "license": "MIT",
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@noble/hashes": "1.8.0",
+    "@scure/base": "1.1.9"
+  }
+}

@@ -1,0 +1,62 @@
+# Local API (v1)
+
+The app listens on 127.0.0.1 only. The page (opened with a one-time ticket, `qord open`) and agents (MCP) call the
+same tools: `POST /api/v1/tools/<name>` with a JSON object; the answer is `{"ok":true,"data":…}` or
+`{"ok":false,"error":{"code","message"}}`. `GET /api/v1/status` returns the status tool's data. `GET /api/v1/events`
+is a server-sent event stream: `change` events carry `{"areas":["book","trades","vaults","config","status"],"revision"}`.
+
+Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test` (the app runs on one network).
+
+## Read
+
+| Tool | Args | Data |
+|---|---|---|
+| `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, gas:{address, sats}, config:{feeBps, feeAddress, seq}}` |
+| `collections` | `{kind:"ordinals"\|"dmt", sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
+| `collection` | `{slug, sort:"price"\|"recent"\|"number", min?, max?, attrs?:{name:value}, online?:true, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
+| `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?}` | `{rows:[{kind, listing, price, txid?, ts}]}` |
+| `item` | `{id}` (listing id or inscription id) | `{item:Item, listing:Listing\|null, history:[{kind, price, txid, ts}]}` |
+| `search` | `{q}` | `{collections:[Collection], items:[Item]}` (q = name, slug, inscription id or number) |
+| `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[{address, txid, confirmations}]}` |
+| `trades` | `{active?:true}` | `{rows:[Trade]}` |
+| `watches` | – | `{rows:[{id, slug, below, hits}]}` |
+
+`Collection`: `{slug, name, kind, image:Art, verified:"onchain"|"curated"|"rule", floor, change24h, volume, sales, listed, owners?, supply?, chart:[{t, floor}]}`.
+`Art`: `{type:"inscription"|"dmt", preview:"<url to an HTML preview for a sandboxed iframe>", content?:"<url>", contentType?}`
+  (ordinals: `https://ord-tw.tap-hosting.xyz/preview/<id>`; DMT: `https://dmt.tapalytics.xyz/render/<script>/<mint>`).
+`Item`: `{id, number, art:Art, collection:{slug,name}|null, attrs:[{name,value}], outpoint, value}`.
+`Listing`: `{id, item:Item, price, seller:{identity, online, seenSec, busy, queue}, payout, ts, own:boolean}`.
+`Holding`: `{vaultId, address, item:Item|null, outpoint|null, value, listing:Listing|null, state:"waiting"|"ready"|"listed"|"trading"|"moving"}`.
+`Trade`: `{tid, side:"buy"|"sell", listing, price, fee, networkFee, state, eta?, psbt?, txid?, error?, ts}`;
+  states: `asking → queued → grinding → sign → signed → broadcast → confirmed`, or `failed`/`cancelled`.
+
+## Sell
+
+| Tool | Args | Data |
+|---|---|---|
+| `move_in_address` | – | `{vaultId, address}`: a fresh sale vault; send exactly one item there. |
+| `list` | `{vaultId, price, payout?, confirm?:true}` | `{listing}`. Refused below 50% of the floor unless `confirm`. `payout` defaults to the last one used; the page fills it from TAP Wallet (`getVaultReceiveAddress({kind:"btc"})`). |
+| `reprice` | `{listingId, price, confirm?:true}` | `{listing}` |
+| `delist` | `{listingId}` | `{}` |
+| `move_out` | `{vaultId, to}` | From the page: starts at once. From an agent: `{approval:{id}}`, the person approves it in the page (`approve`). |
+| `approve` | `{id}` (page only) | `{}` |
+
+## Buy
+
+The page supplies the payer from TAP Wallet: `payer = {address, publicKey}` (`getAccounts()[0]`, `getPublicKey()`), and
+`to` = `getVaultReceiveAddress({kind:"collectible"})` or `"market"` for a fresh sale vault of this app.
+
+| Tool | Args | Data |
+|---|---|---|
+| `quote` | `{listingIds:[…], payer, feerate?}` | `{total, price, fee, networkFee, coinsOk, needsSplit, feerate}` |
+| `buy` | `{listingId, payer, to, feerate?}` | `{trade}` |
+| `sweep` | `{slug, count, maxPrice, payer, to, feerate?}` | `{trades:[Trade], split?:{psbt}}` (sign `split` first, wait 1 confirmation) |
+| `sign_done` | `{tid, psbt}` (page) | `{trade}`: the PSBT signed by TAP Wallet |
+| `cancel` | `{tid}` | `{}` |
+
+Agents may call `quote`, `buy` and `sweep` with `maxPrice`; nothing is spent until the person approves the
+signature request in TAP Wallet on the open page.
+
+## Watch
+
+`watch {slug, below}` → `{id}`; `unwatch {id}`. Hits appear in `watches` and as `change` events (`areas:["watches"]`).
