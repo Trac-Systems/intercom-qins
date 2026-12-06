@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import * as bitcoin from 'bitcoinjs-lib';
 import { listingProof, signListing, Tx, hex, fromHex, canonical } from '@qord/vault-core';
 import { ROOT_KEY } from '@gator/bundle/src/root-key.js';
-import { Book, listingId, HB_EVERY, ANNOUNCE_EVERY } from './book.js';
+import { Book, listingId, HB_EVERY, ANNOUNCE_EVERY, OTHER } from './book.js';
 import { Vaults } from './vaults.js';
 import { Gas } from './gas.js';
 import { Grinder } from './grinder.js';
@@ -170,7 +170,7 @@ export class Market extends EventEmitter {
     if (!payout) throw err('invalid_argument', 'payout address needed');
     addressScript(payout, this.net);
     const cls = await this.collections.classify(row.items[0]).catch(() => null);
-    const slug = cls?.collection?.slug ?? null;
+    const slug = cls?.collection?.slug ?? OTHER.slug;
     const floor = this.#floor(slug);
     if (floor && price < floor / 2 && !confirm) throw err('confirm_needed', `price is under half the floor (${floor} sats); repeat with confirm`);
     const outpoint = `${row.coin.txid}:${row.coin.vout}`;
@@ -412,7 +412,7 @@ export class Market extends EventEmitter {
       if (row.items.length) {
         const c = await this.collections.classify(row.items[0]).catch(() => null);
         const meta = await this.chain.inscription(row.items[0]).catch(() => null);
-        item = { id: row.items[0], number: meta?.number ?? null, art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [],
+        item = { id: row.items[0], number: meta?.number ?? null, art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [],
           outpoint: row.coin ? `${row.coin.txid}:${row.coin.vout}` : null, value: row.coin?.value ?? null, count: row.items.length };
       }
       const holding = { vaultId: v.vaultId, address: v.address, item, outpoint: item?.outpoint ?? null, value: row.coin?.value ?? null,

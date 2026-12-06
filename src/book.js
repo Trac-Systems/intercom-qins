@@ -13,6 +13,8 @@ const MAX_PER_SELLER = 2_000;
 const hex64 = /^[a-f0-9]{64}$/;
 const outpointRe = /^([a-f0-9]{64}):(\d{1,6})$/;
 const inscRe = /^[a-f0-9]{64}i\d{1,6}$/;
+/** Items no collection rule claims still need a place to be browsed. */
+export const OTHER = Object.freeze({ slug: 'other', name: 'Other ordinals', kind: 'ordinals', verified: 'rule' });
 export const listingId = outpoint => createHash('sha256').update(outpoint).digest('hex');
 
 const int = (v, min = 0, max = 21e14) => Number.isSafeInteger(v) && v >= min && v <= max;
@@ -132,7 +134,7 @@ export class Book {
     const first = row.items[0].id;
     const c = await this.collections.classify(first);
     const meta = await this.chain.inscription(first).catch(() => null);
-    return { id: first, number: meta?.number ?? row.items[0].n ?? null, art: c.art, collection: c.collection, attrs: c.attrs ?? [],
+    return { id: first, number: meta?.number ?? row.items[0].n ?? null, art: c.art, collection: c.collection ?? OTHER, attrs: c.attrs ?? [],
       outpoint: row.outpoint, value: row.value, count: row.items.length };
   }
 
