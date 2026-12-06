@@ -108,7 +108,7 @@ for (const v of variants) {
   for (const [name, path, act] of scenarios) {
     if (only && !name.includes(only)) continue;
     const p = await ctx.newPage();
-    const file = join(out, `${name}-${v.tag}-${v.scheme}.png`);
+    const file = join(out, `ui-${name}-${v.tag}-${v.scheme}.png`);
     p._shotPath = file;
     p.on('console', (m) => { if (m.type() === 'error') errors.push(`${name} ${v.tag}/${v.scheme}: ${m.text()}`); });
     p.on('pageerror', (e) => errors.push(`${name} ${v.tag}/${v.scheme}: ${e.message}`));
@@ -117,6 +117,7 @@ for (const v of variants) {
       await p.waitForSelector('html.ready', { timeout: 10000 });
       await wait(500);
       await act(p, v.tag === 'phone');
+      if (v.tag === 'phone') await p.mouse.move(0, 0);
       await wait(250);
       const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       if (over > 0) errors.push(`${name} ${v.tag}/${v.scheme}: horizontal overflow ${over}px`);

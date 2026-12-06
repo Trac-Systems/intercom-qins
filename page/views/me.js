@@ -38,6 +38,10 @@ export function render(root) {
       mount(secWallet, head('In my TAP Wallet vaults'), h('div.card.pad.cta', h('span', 'Open the market in a browser tab to use TAP Wallet.'), h('button.btn.pri.sm', { type: 'button', onclick: () => openInTab() }, 'Open Market', icon('external', 's'))), h('div.mt', anyAddr));
       return;
     }
+    if (!w.present) {
+      mount(secWallet, head('In my TAP Wallet vaults'), h('div.card.pad.cta', h('span', 'TAP Wallet not found in this browser.')), h('div.mt', anyAddr));
+      return;
+    }
     if (!w.connected) {
       mount(secWallet, head('In my TAP Wallet vaults'), h('div.card.pad.cta', h('span', 'Connect TAP Wallet to see your vaults.'),
         h('button.btn.pri.sm', { type: 'button', onclick: async () => { try { await wallet.connect(); } catch (e) { toast(e.message, 'bad'); } } }, icon('wallet', 's'), 'Connect')), h('div.mt', anyAddr));
@@ -243,7 +247,7 @@ export function render(root) {
       mount(secApprove, ...(rows.length ? [head('Waiting for you', rows.length, 'An agent asked to do this. Nothing happens until you approve.'),
         h('div.card.approvals', rows.map((a) => h('div.row',
           h('span.thumb.ph', icon(a.kind === 'move_out' ? 'out' : 'bolt', 's')),
-          h('div.t', h('b', a.kind === 'move_out' ? 'Move an item out' : a.kind), h('small.dim', a.args?.to ? h('span', 'to ', h('span.mono', { tip: a.args.to }, short(a.args.to, 8, 6))) : '', ` · asked by ${a.by || 'agent'}`)),
+          h('div.t', h('b', a.kind === 'move_out' ? 'Move an item out' : a.kind), h('small.dim', a.args?.to ? h('span', 'to ', h('span.mono', { tip: a.args.to }, short(a.args.to, 8, 6))) : '', ` · asked by ${!a.by || a.by === 'default' ? 'your agent' : a.by}`)),
           h('button.btn.ghost.xs', { type: 'button', onclick: () => decide(a, true) }, 'Reject'),
           h('button.btn.pri.xs', { type: 'button', onclick: () => decide(a, false) }, 'Approve'))))] : []));
     } catch { mount(secApprove); }
