@@ -363,7 +363,7 @@ export class Market extends EventEmitter {
     const change = sum - need - Math.ceil(feerate * weight / 4);
     if (change < 0) throw err('bad_coins', 'not enough plain bitcoin');
     if (change >= DUST) psbt.addOutput({ script: Buffer.from(script), value: change });
-    return { psbt: psbt.toHex(), outputs: amounts.length };
+    return { psbt: psbt.toBase64(), outputs: amounts.length };
   }
 
   // ---------- views ----------
