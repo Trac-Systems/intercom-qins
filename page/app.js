@@ -234,6 +234,8 @@ async function boot() {
 
   const app = document.getElementById('app');
   mount(app, topbar(), h('main#main'));
+  let warned = false;
+  window.addEventListener('qord:unauthorized', () => { if (!warned) { warned = true; toast('Session ended. Open the market again from AgentHub.', 'bad'); } });
   if (!inFrame) wallet.detect();
   await refreshStatus();
   events(fanout, (live) => set({ live }));

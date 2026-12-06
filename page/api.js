@@ -20,7 +20,10 @@ async function post(path, body) {
   });
   let j;
   try { j = await r.json(); } catch { throw new ApiError('http_' + r.status, `The app answered ${r.status}`); }
-  if (!j.ok) throw new ApiError(j.error?.code || 'error', j.error?.message);
+  if (!j.ok) {
+    if (j.error?.code === 'unauthorized') window.dispatchEvent(new CustomEvent('qord:unauthorized'));
+    throw new ApiError(j.error?.code || 'error', j.error?.message);
+  }
   return j.data;
 }
 
@@ -33,7 +36,10 @@ export async function status() {
   if (isMock) return (await getMock()).tool('status', {});
   const r = await fetch('/api/v1/status', { credentials: 'same-origin' });
   const j = await r.json();
-  if (!j.ok) throw new ApiError(j.error?.code, j.error?.message);
+  if (!j.ok) {
+    if (j.error?.code === 'unauthorized') window.dispatchEvent(new CustomEvent('qord:unauthorized'));
+    throw new ApiError(j.error?.code, j.error?.message);
+  }
   return j.data;
 }
 
@@ -72,6 +78,9 @@ export async function ticketLogin() {
 export async function openInTab() {
   let url;
   if (isMock) url = location.origin + location.pathname + '?mock=1' + location.hash;
-  else url = (await post('/api/v1/session/ticket', {})).url;
+  else {
+    // src/server.js mints tickets at /api/v1/ticket (the brief said /api/v1/session/ticket)
+    try { url = (await post('/api/v1/ticket', {})).url; } catch (e) { if (e.code !== 'not_found') throw e; url = (await post('/api/v1/session/ticket', {})).url; }
+  }
   window.open(url, '_blank', 'noopener');
 }
