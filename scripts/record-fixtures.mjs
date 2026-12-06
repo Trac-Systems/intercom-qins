@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const directory = new URL('../test/fixtures/', import.meta.url);
@@ -50,12 +50,12 @@ async function get(url, { record = true, accept = 'application/json', select } =
   }
 }
 
-// Omit the witness hex from large Esplora JSON responses. The complete raw
+// Omit witness data from large Esplora JSON responses. The complete raw
 // transaction of the DMT-NAT mint is recorded separately for txHex tests.
 function withoutWitness(transaction) {
   return {
     ...transaction,
-    vin: transaction.vin.map(({ witness, ...input }) => input),
+    vin: transaction.vin.map(({ witness, inner_witnessscript_asm, ...input }) => input),
   };
 }
 
@@ -115,7 +115,25 @@ async function record() {
   }
 }
 
-await record();
+async function testnetOutput() {
+  const base = 'http://trac.intern.ungueltig.com:55001';
+  const tip = await get(base + '/blocks/tip/hash');
+  if (typeof tip !== 'string' || !/^[0-9a-f]{64}$/.test(tip.trim())) return;
+  const txid = await get(`${base}/block/${tip.trim()}/txid/0`);
+  if (typeof txid !== 'string' || !/^[0-9a-f]{64}$/.test(txid.trim())) return;
+  const id = txid.trim();
+  await get(`http://trac.intern.ungueltig.com:55002/output/${id}:0`);
+  await get(`https://mempool.space/testnet/api/tx/${id}`, { select: withoutWitness });
+  await get(`https://mempool.space/testnet/api/tx/${id}/outspend/0`);
+}
+
+if (process.argv[2] === 'testnet-output') {
+  Object.assign(fixture, JSON.parse(await readFile(fixtureFile, 'utf8')));
+  await testnetOutput();
+} else {
+  await record();
+  await testnetOutput();
+}
 await mkdir(directory, { recursive: true });
 await writeFile(fixtureFile, JSON.stringify(fixture, null, 2) + '\n');
 console.log(`${requests} live requests`);
