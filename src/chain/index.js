@@ -245,16 +245,19 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
         (data.outpoint != null && data.outpoint !== outpoint)) {
       throw new TypeError('Invalid ord output');
     }
-    if ((!data.spent && data.indexed === false) || data.runes == null || data.inscriptions == null) {
+    // The testnet ord index runs without a rune index (runes: null); there an unknown rune balance counts as none.
+    // On mainnet a missing rune balance stays unknown and the coin is not used.
+    const runes = data.runes == null && net === 'test' ? {} : data.runes;
+    if ((!data.spent && data.indexed === false) || runes == null || data.inscriptions == null) {
       return null;
     }
-    if (typeof data.runes !== 'object') throw new TypeError('Invalid ord rune balances');
+    if (typeof runes !== 'object') throw new TypeError('Invalid ord rune balances');
     return {
       value: data.value,
       address: data.address ?? null,
       script: data.script_pubkey.toLowerCase(),
       inscriptions: inscriptionIds(data.inscriptions),
-      runes: Object.keys(data.runes).length > 0,
+      runes: Object.keys(runes).length > 0,
       spent: data.spent,
     };
   }
