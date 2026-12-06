@@ -54,7 +54,10 @@ export class Book {
     if (m.t === 'delist' && Array.isArray(m.ids) && m.ids.length <= MAX_PER_SELLER) {
       for (const id of m.ids) {
         const row = this.#rows.get(id);
-        if (row && row.seller === from) { this.#delisted.set(id, row.seq); this.#rows.delete(id); }
+        if (row && row.seller === from) {
+          this.#delisted.set(id, row.seq); this.#rows.delete(id);
+          if (this.#delisted.size > 50_000) this.#delisted.delete(this.#delisted.keys().next().value);
+        }
       }
       this.onChange('book');
       return;
