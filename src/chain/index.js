@@ -252,7 +252,9 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
       address: data.address ?? null,
       script: data.script_pubkey.toLowerCase(),
       inscriptions: inscriptionIds(data.inscriptions),
-      runes: data.runes == null ? null : Object.keys(data.runes).length > 0,
+      // The testnet ord index has no rune index (runes: null): testnet runes carry no value, so there it counts as none.
+      // On mainnet an unknown balance stays null and such a coin is never used.
+      runes: data.runes == null ? (net === 'test' ? false : null) : Object.keys(data.runes).length > 0,
       spent: data.spent,
     };
   }

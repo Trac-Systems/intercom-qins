@@ -68,7 +68,7 @@ test('uses the TAP Wallet testnet endpoints', async () => {
   ]);
 });
 
-test('testnet can verify inscription locations while refusing coins with unknown rune balances', async () => {
+test('testnet (no rune index) verifies inscription locations and treats the missing rune balance as none', async () => {
   const net = CHAIN_ENDPOINTS.test;
   const url = Object.keys(fixture.responses).find((key) => key.startsWith(net.ord + '/output/'));
   const coin = getJson(url);
@@ -83,8 +83,8 @@ test('testnet can verify inscription locations while refusing coins with unknown
   assert.deepEqual(await chain.itemsAt(coin.outpoint), {
     ids: coin.inscriptions, value: coin.value, address: coin.address, unspent: !coin.spent,
   });
-  await assert.rejects(chain.output(coin.outpoint), { code: 'unavailable' });
-  assert.deepEqual(await chain.cleanCoins(coin.address), []);
+  assert.equal((await chain.output(coin.outpoint)).runes, false);
+  assert.equal((await chain.cleanCoins(coin.address)).length, coin.inscriptions.length ? 0 : 1);
 });
 
 test('reads Ord output, inscription, recursive children and small text', async () => {
