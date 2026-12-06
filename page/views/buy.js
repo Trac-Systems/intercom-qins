@@ -41,24 +41,36 @@ export function feeRows(q) {
     h('div.kv.total', h('span', 'Total'), h('span.r', price(q.total))));
 }
 
+// Pay from: the BTC vault (a single-use pay coin, quantum-safe at rest) or the normal TAP Wallet balance.
+export function payPicker() {
+  const st = { from: wallet.canVaultPay() ? 'vault' : 'wallet' };
+  const el = h('div');
+  const paint = () => mount(el, !wallet.canVaultPay() ? null : [
+    h('label.flabel', 'Pay from', tip('Vault: TAP Wallet makes a one-time payment coin from your BTC vault. The buy starts after it confirms (about 10 minutes).')),
+    seg([['vault', 'Vault'], ['wallet', 'Wallet']], st.from, (v) => { st.from = v; paint(); }, 'full')]);
+  paint();
+  return { el, get from() { return st.from; } };
+}
+
 export async function buyOne(l) {
   if (!(await ensureWallet())) return;
   const dest = destPicker();
+  const pay = payPicker();
   const btn = h('button.btn.pri.wide', { type: 'button', disabled: true }, 'Buy');
   const sum = h('div', h('div.center.pad', spinner()));
   const m = overlay({
     title: 'Buy',
     body: [
       h('div.buyhead', art(l.item.art, { cls: 'thumb lg' }), h('div', h('b', itemName(l.item)), h('div.dim', l.item.collection?.name || ''))),
-      sum, dest.el,
+      sum, dest.el, pay.el,
     ],
     foot: [btn],
   });
   let q;
   try {
     q = await tool('quote', { listingIds: [l.id], payer: wallet.payer() });
-    mount(sum, feeRows(q), !q.coinsOk ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
-    btn.disabled = !q.coinsOk;
+    mount(sum, feeRows(q), !q.coinsOk && !wallet.canVaultPay() ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
+    btn.disabled = !q.coinsOk && !wallet.canVaultPay();
     mount(btn, 'Buy for ', price(q.total));
   } catch (e) { mount(sum, h('p.err', e.message)); return; }
   btn.onclick = async () => {
@@ -66,7 +78,14 @@ export async function buyOne(l) {
     try {
       const to = await dest.resolve();
       const change = (await wallet.receiveAddress('btc'))?.address;
-      const { trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to, change });
+      let trade;
+      if (pay.from === 'vault') {
+        mount(btn, spinner(), 'Approve in TAP Wallet');
+        const coin = await wallet.vaultPayCoin(q.amounts[0]);
+        ({ trade } = await tool('buy', { listingId: l.id, payer: { address: coin.address }, to, change, waitForCoins: true }));
+      } else {
+        ({ trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to, change }));
+      }
       m.close();
       const t = await import('./trades.js');
       t.track([trade]);

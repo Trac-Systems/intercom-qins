@@ -245,14 +245,13 @@ export class BuyerDesk {
     return s;
   }
 
-  async start({ listing, payer, to, change, reserve = 0, feerate, coins }) {
+  async start({ listing, payer, to, change, reserve = 0, feerate, coins, tid = randomBytes(16).toString('hex') }) {
     const { link, market, net } = this.ctx;
     const cfg = market.config;
-    const tid = randomBytes(16).toString('hex');
     change = change ?? payer.address;
     const trade = { tid, side: 'buy', listingId: listing.id, listing: { id: listing.id, outpoint: listing.outpoint, value: listing.value, keep: listing.keep, payout: listing.payout, price: listing.price, item: listing.item },
       seller: listing.seller, price: listing.price, fee: feeFor(listing.price, cfg.feeBps) >= DUST ? feeFor(listing.price, cfg.feeBps) : 0,
-      feeBps: cfg.feeBps, feeAddress: feeAddressFor(cfg, net), feerate, coins, to, change, reserve, state: 'asking', ts: Date.now(), exp: Date.now() + TAKE_TTL };
+      feeBps: cfg.feeBps, feeAddress: feeAddressFor(cfg, net), feerate, coins, to, change, reserve, payer: payer.address, state: 'asking', ts: Date.now(), exp: Date.now() + TAKE_TTL };
     this.#byTid.set(tid, trade);
     await link.join(listing.seller);
     trade.joined = true;
@@ -337,7 +336,7 @@ export class BuyerDesk {
     const { timer, coins, ...rest } = t;
     return { tid: t.tid, side: 'buy', listing: t.listing, price: t.price, fee: t.fee, networkFee: t.networkFee ?? null, state: t.state,
       eta: t.eta ?? null, queue: t.queue ?? null, psbt: t.state === 'sign' ? t.psbt : undefined, txid: t.txid ?? null, error: t.error ?? null,
-      ts: t.ts, to: t.to, coins: coins.map(c => `${c.txid}:${c.vout}`) };
+      ts: t.ts, to: t.to, payer: t.payer, coins: coins.map(c => `${c.txid}:${c.vout}`) };
   }
 }
 

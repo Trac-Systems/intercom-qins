@@ -43,6 +43,12 @@ export const payer = () => {
 export const canVaults = () => !!get().wallet.caps?.vault?.list;
 export const canVaultSend = () => !!get().wallet.caps?.vault?.send;
 export const canVaultReceive = () => !!get().wallet.caps?.vault?.receive;
+export const canVaultPay = () => !!get().wallet.caps?.vault?.payCoins;
+// One single-use pay coin from the BTC vault (TAP Wallet asks for approval and searches for minutes).
+export async function vaultPayCoin(amount) {
+  const [coin] = await tp().getVaultPayCoins({ amounts: [amount] });
+  return coin;
+}
 
 export async function vaults() { return canVaults() ? tp().getVaults() : null; }
 export async function vaultSend(vaultId, to) { return tp().vaultSend({ vaultId, to }); }
@@ -52,11 +58,11 @@ export async function receiveAddress(kind) {
 }
 
 // Sign the buyer inputs of one or more trade PSBTs (base64 from the app). Returns base64 PSBTs in the same order.
-export async function signTrades(psbtsB64) {
+export async function signTrades(psbtsB64, payers = []) {
   const p = payer();
   if (!p) throw new Error('Connect TAP Wallet first');
   const hexes = psbtsB64.map(b64ToHex);
-  const opts = hexes.map((x) => buyerSignOptions(x, p));
+  const opts = hexes.map((x, i) => buyerSignOptions(x, payers[i] && payers[i] !== p.address ? { address: payers[i] } : p));
   let out;
   if (hexes.length === 1) out = [await tp().signPsbt(hexes[0], opts[0])];
   else out = await tp().signPsbts(hexes, opts);

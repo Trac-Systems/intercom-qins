@@ -1,5 +1,6 @@
 // The market service: Intercom channels, the book, sale vaults, the trade desks, moves and the tools of docs/API.md.
 import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import * as bitcoin from 'bitcoinjs-lib';
 import { listingProof, signListing, Tx, hex, fromHex, canonical } from '@qord/vault-core';
@@ -59,6 +60,7 @@ export class Market extends EventEmitter {
     this.buyer = new BuyerDesk(ctx);
     this.book = new Book({ net, chain, collections, stats, log, self: this.self, onChange: a => this.changed(a) });
     this.watchesList = this.#load('watches.json', []);
+    this.funding = new Map();
     this.approvals = new Map();
     this.sold = this.#load('sold.json', []);
     this.timers = [];
@@ -104,6 +106,7 @@ export class Market extends EventEmitter {
     every(60_000, async () => { const c = await this.vaults.refresh(); if (c.length) { this.changed('vaults'); this.#afterRefresh(c); } });
     every(5 * 60_000, async () => { const c = await this.vaults.refresh({ all: true }); if (c.length) this.changed('vaults'); this.book.sweep(); });
     every(60_000, async () => this.buyer.confirmations());
+    every(60_000, async () => this.retryFunding());
     every(3600_000, async () => this.#snapshotFloors());
     every(30 * 60_000, async () => { if (this.configEnvelope) this.transport.rebroadcast(this.configEnvelope); });
     every(60_000, async () => this.#revaults());
@@ -476,7 +479,43 @@ export class Market extends EventEmitter {
     return { total, price, fee, networkFee, reserve: reserves, feerate, amounts: needs, coinsOk, needsSplit: !coinsOk && sorted.reduce((a, b) => a + b, 0) >= total + 1000 * rows.length, missing: rows.length !== listingIds.length };
   }
 
-  async buy({ listingId: id, payer, to, change, reserve, feerate }) {
+  /** A buy whose payment coin (a fresh TAP Wallet vault pay coin) waits for its confirmation: it starts by itself. */
+  #queueFunding(args, cost) {
+    const tid = randomBytes(16).toString('hex');
+    const listing = this.book.get(args.listingId);
+    this.funding.set(tid, { tid, args: { ...args, tid }, ts: Date.now(), listing: { id: listing.id, price: listing.price, item: listing.item }, cost });
+    this.changed('trades');
+    return this.#fundingView(this.funding.get(tid));
+  }
+
+  #fundingView(f) {
+    return { tid: f.tid, side: 'buy', listing: f.listing, price: f.listing.price, fee: f.cost.fee, networkFee: f.cost.networkFee,
+      state: f.error ? 'failed' : 'funding', error: f.error ?? null, ts: f.ts, to: f.args.to ?? 'market', payer: f.args.payer.address, txid: null };
+  }
+
+  async retryFunding() {
+    for (const f of this.funding.values()) {
+      if (f.error) { if (Date.now() - f.ts > 3600_000 * 3) this.funding.delete(f.tid); continue; }
+      if (Date.now() - f.ts > 2 * 3600_000) { f.error = { code: 'expired', message: 'the payment did not confirm in 2 hours' }; this.changed('trades'); continue; }
+      try {
+        await this.buy({ ...f.args, waitForCoins: false });
+        this.funding.delete(f.tid);
+        this.changed('trades');
+      } catch (error) {
+        if (error.code === 'bad_coins') continue;
+        f.error = { code: error.code ?? 'failed', message: error.message }; this.changed('trades');
+      }
+    }
+  }
+
+  cancelFunding(tid) {
+    const f = this.funding.get(tid);
+    if (!f) return null;
+    this.funding.delete(tid); this.changed('trades');
+    return { ...this.#fundingView(f), state: 'cancelled' };
+  }
+
+  async buy({ listingId: id, payer, to, change, reserve, feerate, waitForCoins = false, tid }) {
     payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve); change = this.#change(change, payer);
     const listing = this.book.get(id);
     if (!listing || listing.verified !== true) throw err('not_found', 'listing not available');
@@ -489,8 +528,14 @@ export class Market extends EventEmitter {
       const c2 = this.#tradeCost(listing.price, feerate, script, coins.length);
       coins = await this.buyer.pickCoins(payer, c2.price + c2.fee + c2.networkFee + reserve, { exclude: this.buyer.busyCoins() });
     }
+    if (!coins && waitForCoins) {
+      const need = cost.price + cost.fee + cost.networkFee + reserve;
+      const all = await this.chain.utxos(payer.address);
+      if (all.reduce((a, c) => a + c.value, 0) < need) throw err('bad_coins', 'the payment coin does not cover this buy');
+      return { trade: this.#queueFunding({ listingId: id, payer, to, change, reserve, feerate }, cost) };
+    }
     if (!coins) throw err('bad_coins', 'not enough confirmed plain bitcoin in TAP Wallet for this buy');
-    const trade = await this.buyer.start({ listing, payer, to: await this.#to(to), change, reserve, feerate, coins });
+    const trade = await this.buyer.start({ listing, payer, to: await this.#to(to), change, reserve, feerate, coins, ...(tid ? { tid } : {}) });
     return { trade };
   }
 
@@ -627,7 +672,7 @@ export class Market extends EventEmitter {
   }
 
   trades({ active } = {}) {
-    const rows = [...this.buyer.trades().map(t => this.buyer.view(t)),
+    const rows = [...[...this.funding.values()].map(f => this.#fundingView(f)), ...this.buyer.trades().map(t => this.buyer.view(t)),
       ...this.seller.trades().map(t => ({ tid: t.tid, side: 'sell', listing: { id: t.listingId }, price: t.price, fee: t.fee ?? null,
         networkFee: t.networkFee ?? null, state: t.state, txid: t.txid ?? null, error: t.error ?? null, ts: t.ts }))];
     return { rows: (active ? rows.filter(r => !['failed', 'cancelled', 'confirmed'].includes(r.state)) : rows).sort((a, b) => b.ts - a.ts) };

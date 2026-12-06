@@ -386,7 +386,8 @@ const handlers = {
     const fee = ls.reduce((a, l) => a + feeOf(l.price), 0);
     const networkFee = ls.length * netFeeOf(feerate);
     const reserve = ls.length * 15_000;
-    return { total: price + fee + networkFee + reserve, price, fee, networkFee, reserve, coinsOk: true, needsSplit: false, feerate };
+    return { total: price + fee + networkFee + reserve, price, fee, networkFee, reserve, coinsOk: true, needsSplit: false, feerate,
+      amounts: ls.map((l) => l.price + feeOf(l.price) + netFeeOf(feerate) + 15_000) };
   },
   buy: ({ listingId, payer }) => {
     if (!payer?.address) fail('no_payer', 'Connect TAP Wallet first.');

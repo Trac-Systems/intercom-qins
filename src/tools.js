@@ -28,7 +28,7 @@ export const TOOLS = [
   { name: 'approve', who: 'owner', description: 'Approve a pending agent request (page only).', inputSchema: obj({ id: str, reject: { type: 'boolean' } }, ['id']) },
   { name: 'approvals', who: 'all', description: 'Pending agent requests that wait for the person.', inputSchema: obj() },
   { name: 'quote', who: 'all', description: 'Total cost of buying listings: price + market fee + network fee, and whether the coins suffice.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, reserve: int, feerate: int }, ['listingIds', 'payer']) },
-  { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, change: str, reserve: int, feerate: int, maxPrice: int }, ['listingId', 'payer']) },
+  { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, change: str, reserve: int, feerate: int, maxPrice: int, waitForCoins: { type: 'boolean' } }, ['listingId', 'payer']) },
   { name: 'buy_many', who: 'all', description: 'Start buying several listings at once, each to its own address (to[i] or "market"). Needs the person\'s TAP Wallet signature.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int }, ['listingIds', 'payer']) },
   { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int }, ['slug', 'count', 'maxPrice', 'payer']) },
   { name: 'sign_done', who: 'owner', description: 'Hand back the PSBT TAP Wallet signed (page only).', inputSchema: obj({ tid: str, psbt: str }, ['tid', 'psbt']) },
@@ -152,7 +152,7 @@ export async function callTool(market, caller, name, args = {}) {
     case 'sweep': return market.sweep(args);
     case 'buy_many': return market.buyMany(args);
     case 'sign_done': return { trade: market.buyer.signed(args.tid, args.psbt) };
-    case 'cancel': return { trade: market.buyer.cancel(args.tid) };
+    case 'cancel': return { trade: market.cancelFunding(args.tid) ?? market.buyer.cancel(args.tid) };
     case 'watch': {
       if (typeof args.slug !== 'string' || !Number.isSafeInteger(args.below)) throw err('invalid_argument', 'slug and below (sats)');
       const w = { id: randomBytes(6).toString('hex'), slug: args.slug, below: args.below, hits: [] };

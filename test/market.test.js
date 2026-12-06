@@ -103,6 +103,24 @@ test('a full trade between two apps over a memory swarm', { timeout: 90_000 }, a
     const addrs = feeTx.outs.map(o => bitcoin.address.fromOutputScript(o.script, bitcoin.networks.testnet));
     assert.equal(new Set(addrs).size, addrs.length, 'every fee coin has its own address');
     assert.ok(S.market.funds().feeCoins.count >= 2);
+
+    // A buy paid by a fresh (unconfirmed) vault pay coin waits for it and then starts by itself, with the same tid.
+    const v3 = S.market.vaults.create();
+    chain.fund(v3.address, 546, ['ef'.repeat(32) + 'i0']);
+    await S.market.vaults.refresh();
+    const l3 = (await S.market.list({ vaultId: v3.vaultId, price: 20_000 })).listing;
+    await until(() => B.market.book.get(l3.id)?.verified === true, 'listing 3 verified');
+    S.transport.send('qord/v1/book/test', { t: 'hb', v: 1, net: 'test', ids: [l3.id], busy: [], queue: 0, ts: Date.now() });
+    await until(() => B.market.book.get(l3.id)?.online, 'seller online 3');
+    const payCoin = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 11), true)), network: bitcoin.networks.testnet });
+    chain.fund(payCoin.address, 60_000, [], { confirmed: false });
+    await assert.rejects(B.market.buy({ listingId: l3.id, payer: { address: payCoin.address }, to: 'market' }), e => e.code === 'bad_coins');
+    const waiting = (await B.market.buy({ listingId: l3.id, payer: { address: payCoin.address }, to: 'market', waitForCoins: true })).trade;
+    assert.equal(waiting.state, 'funding');
+    chain.confirmAll();
+    await B.market.retryFunding();
+    const started = B.market.trades().rows.find(r => r.tid === waiting.tid);
+    assert.ok(started && started.state !== 'funding', 'the buy started once the coin confirmed');
   } finally {
     await S.market.close(); await B.market.close();
     await S.transport.close?.(); await B.transport.close?.();

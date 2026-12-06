@@ -11,7 +11,7 @@ import * as wallet from '../wallet.js';
 
 const DONE = ['confirmed', 'failed', 'cancelled'];
 const STEPS = [
-  ['ask', 'Ask', ['asking', 'queued']],
+  ['ask', 'Ask', ['funding', 'asking', 'queued']],
   ['prep', 'Prepare', ['grinding']],
   ['sign', 'Sign', ['sign', 'signed']],
   ['send', 'Send', ['broadcast']],
@@ -59,7 +59,7 @@ export async function signNow(only) {
   list.forEach((t) => { signing.add(t.tid); declined.delete(t.tid); });
   set({ trades: get().trades.slice() });
   try {
-    const signed = await wallet.signTrades(list.map((t) => t.psbt));
+    const signed = await wallet.signTrades(list.map((t) => t.psbt), list.map((t) => t.payer));
     const res = await Promise.allSettled(list.map((t, i) => tool('sign_done', { tid: t.tid, psbt: signed[i] })));
     res.forEach((r, i) => { if (r.status === 'rejected') toast(`${itemName(list[i].listing.item)}: ${r.reason.message}`, 'bad'); });
     track(res.filter((r) => r.status === 'fulfilled').map((r) => r.value.trade));
@@ -75,6 +75,7 @@ export async function signNow(only) {
 function stateLine(t) {
   const sellerQ = t.queue ?? t.listing?.seller?.queue;
   switch (t.state) {
+    case 'funding': return [icon('clock', 's'), 'Payment from your Vault confirms', tip('Starts by itself after one confirmation (about 10 minutes).')];
     case 'asking': return [spinner(), 'Asking the seller'];
     case 'queued': return [icon('clock', 's'), `In line${sellerQ ? ` (${sellerQ} ahead)` : ''}${t.eta ? ` · about ${dur(etaLeft(t))}` : ''}`];
     case 'grinding': return [icon('clock', 's'), `Seller is preparing your trade${t.eta != null ? ` · about ${dur(etaLeft(t))}` : ''}`,
@@ -111,7 +112,7 @@ function grindBar(t) {
 
 function tradeRow(t) {
   const [ico, text, extra] = stateLine(t);
-  const canCancel = ['asking', 'queued', 'grinding', 'sign'].includes(t.state) && !signing.has(t.tid);
+  const canCancel = ['funding', 'asking', 'queued', 'grinding', 'sign'].includes(t.state) && !signing.has(t.tid);
   const needsSign = t.state === 'sign' && !signing.has(t.tid);
   return h('div.trade.s-' + t.state, { dataset: { tid: t.tid } },
     h('div.tr-top',

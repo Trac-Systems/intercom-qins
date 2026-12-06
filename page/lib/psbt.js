@@ -53,6 +53,7 @@ export function inputCount(hex) {
 export function buyerSignOptions(psbtHex, payer) {
   const n = inputCount(psbtHex);
   const inputForSigns = [];
-  for (let i = 1; i < n; i++) inputForSigns.push({ index: i, publicKey: payer.publicKey });
+  // A vault pay coin is signed by its address (its public key stays unseen until spent).
+  for (let i = 1; i < n; i++) inputForSigns.push(payer.publicKey ? { index: i, publicKey: payer.publicKey } : { index: i, address: payer.address });
   return { autoFinalized: true, inputForSigns };
 }
