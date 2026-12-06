@@ -182,7 +182,9 @@ function step(t, state, extra = {}) {
   emit('trades');
 }
 const FAIL = params.get('fail') !== '0';
-function runTrade(t, i = 0) {
+let tradeNo = 0;
+function runTrade(t) {
+  const i = tradeNo++ % 6;
   const l = listings.get(t.listing.id);
   const sell = t.listing.seller;
   const later = (ms, f) => setTimeout(() => { if (t.state !== 'cancelled' && t.state !== 'failed') f(); }, ms);
@@ -367,7 +369,15 @@ const handlers = {
     setTimeout(() => { holdings.splice(holdings.indexOf(h), 1); emit('vaults'); }, 15000);
     return {};
   },
-  approve: () => ({}),
+  approvals: () => ({ rows: approvals }),
+  approve: ({ id, reject }) => {
+    const i = approvals.findIndex((a) => a.id === id);
+    if (i < 0) fail('not_found', 'Unknown request');
+    const [a] = approvals.splice(i, 1);
+    if (!reject && a.kind === 'move_out') handlers.move_out(a.args);
+    emit('approvals');
+    return {};
+  },
 
   quote: ({ listingIds = [], feerate = 6 }) => {
     const ls = listingIds.map((id) => listings.get(id)).filter(Boolean);
@@ -381,16 +391,16 @@ const handlers = {
     const l = listings.get(listingId) || fail('sold', 'Already sold.');
     if (!l.seller.online) fail('offline', 'Seller is offline.');
     const t = newTrade(l);
-    runTrade(t, 0);
+    runTrade(t);
     emit('trades');
     return { trade: t };
   },
   sweep: ({ slug, count, maxPrice, payer }) => {
     if (!payer?.address) fail('no_payer', 'Connect TAP Wallet first.');
     const rows = filterListings(slug, { online: true }).filter((l) => !l.own && (!maxPrice || l.price <= maxPrice)).slice(0, count);
-    const out = rows.map((l, i) => { const t = newTrade(l); runTrade(t, i); return t; });
+    const out = rows.map((l) => { const t = newTrade(l); runTrade(t); return t; });
     emit('trades');
-    return { trades: out };
+    return { trades: out, failed: [] };
   },
   sign_done: ({ tid, psbt }) => {
     const t = trades.get(tid) || fail('not_found', 'Unknown trade');
@@ -408,6 +418,11 @@ const handlers = {
   },
 };
 const watches = [];
+const approvals = [];
+{
+  const r = holdings.find((x) => x.state === 'ready' && x.item?.collection?.slug === 'dmt-rings');
+  if (r) approvals.push({ id: hex(12), kind: 'move_out', args: { vaultId: r.vaultId, to: 'bc1qv8n3d0yq7hx2wz6m4kfl5e9tjr2c3u8s0ga7pd' }, by: 'default', ts: NOW - 4 * 60_000 });
+}
 
 export async function tool(name, args = {}) {
   await delay();

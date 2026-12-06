@@ -1,5 +1,5 @@
 // Item: modal from grids, page on #/i/<id>.
-import { h, icon } from '../lib/dom.js';
+import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, presence, overlay, copy, empty, tip, spinner } from '../lib/ui.js';
 import { itemName, ago, short, btc } from '../lib/fmt.js';
@@ -10,10 +10,10 @@ function content(res, close) {
   const { item, listing: l, history } = res;
   const buyBox = h('div.buybox');
   const paintBuy = () => {
-    if (!l) { buyBox.replaceChildren(h('div.bb-top', h('span.dim', 'Not listed'))); return; }
+    if (!l) { mount(buyBox, h('div.bb-top', h('span.dim', 'Not listed'))); return; }
     const fee = get().status?.config?.feeBps ?? 150;
     const incart = inCart(l.id);
-    buyBox.replaceChildren(
+    mount(buyBox, 
       h('div.bb-top', h('small.dim', 'Price'), presence(l.seller)),
       h('div.bb-price', price(l.price, { big: true }), h('small.dim', ` + ${fee / 100}% fee`, tip('The buyer pays the market fee and the network fee on top of the price. The exact total shows before you sign.'))),
       l.own ? h('p.muted', 'This is your listing.') : h('div.bb-acts',
@@ -27,8 +27,8 @@ function content(res, close) {
   const attrs = item.attrs?.length ? h('div.attrs', item.attrs.map((a) => h('div.attr', h('small', a.name), h('b', a.value)))) : null;
   const rows = [
     ['Inscription', h('span.r', h('span.mono', short(item.id, 8, 6)), h('button.ib.xs', { type: 'button', onclick: () => copy(item.id), 'aria-label': 'Copy id' }, icon('copy', 's')))],
-    ['Number', h('span.r', '#' + item.number.toLocaleString('en-US'))],
-    ['Output', h('span.r.mono', { tip: item.outpoint }, short(item.outpoint, 8, 4))],
+    item.number != null ? ['Number', h('span.r', '#' + Number(item.number).toLocaleString('en-US'))] : null,
+    item.outpoint ? ['Output', h('span.r.mono', { tip: item.outpoint }, short(item.outpoint, 8, 4))] : null,
     l ? ['Seller', h('span.r.mono', { tip: l.seller.identity }, short(l.seller.identity, 6, 4))] : null,
     l ? ['Listed', h('span.r', ago(l.ts) + ' ago')] : null,
   ].filter(Boolean);
@@ -54,7 +54,6 @@ export async function openItem(id) {
   try {
     const res = await tool('item', { id });
     const c = content(res, m.close);
-    m.setTitle(res.item.collection?.name || 'Item');
     m.setBody(c.el);
     const prevClose = m.close;
     m.root.addEventListener('transitionend', () => {}, { once: true });
@@ -66,7 +65,7 @@ export function render(root, r) {
   const wrap = h('section.page.narrow.itempage', h('div.center.pad', spinner()));
   root.append(wrap);
   let off;
-  tool('item', { id: r.id }).then((res) => { const c = content(res, null); off = c.off; wrap.replaceChildren(c.el); }).catch((e) => wrap.replaceChildren(empty(e.message)));
+  tool('item', { id: r.id }).then((res) => { const c = content(res, null); off = c.off; mount(wrap, c.el); }).catch((e) => mount(wrap, empty(e.message)));
   return () => off?.();
 }
 

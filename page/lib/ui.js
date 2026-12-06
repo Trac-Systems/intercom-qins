@@ -1,5 +1,5 @@
 // Shared UI pieces: tooltips, modal, drawer, toast, copy, price, badges.
-import { h, icon } from './dom.js';
+import { h, icon, mount } from './dom.js';
 import { btc, sats, seen } from './fmt.js';
 
 // ---------- tooltips: any element with data-tip (hover, focus, tap) ----------
@@ -99,9 +99,9 @@ export function overlay({ kind = 'modal', title, body, foot, wide = false, onClo
   document.body.append(root);
   const api = {
     close, root, panel,
-    setBody: (...k) => bodyEl.replaceChildren(...k.flat().filter(Boolean)),
-    setFoot: (...k) => { footEl.replaceChildren(...k.flat().filter(Boolean)); if (!footEl.parentNode) panel.append(footEl); },
-    setTitle: (t) => head.firstChild.replaceChildren(t),
+    setBody: (...k) => mount(bodyEl, ...k.flat().filter(Boolean)),
+    setFoot: (...k) => { mount(footEl, ...k.flat().filter(Boolean)); if (!footEl.parentNode) panel.append(footEl); },
+    setTitle: (t) => mount(head.firstChild, t),
   };
   stack.push(api);
   requestAnimationFrame(() => root.classList.add('on'));

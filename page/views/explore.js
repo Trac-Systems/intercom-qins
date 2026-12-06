@@ -1,5 +1,5 @@
 // Explore: collection ranking table (Satflow style) + live activity feed.
-import { h, s, icon } from '../lib/dom.js';
+import { h, s, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, seg, tip, skeletonRows, empty } from '../lib/ui.js';
 import { btc, pct, compact, ago, itemName, sats } from '../lib/fmt.js';
@@ -39,7 +39,7 @@ export function render(root, r) {
   const winEl = h('div');
 
   function paintHead() {
-    head.replaceChildren(
+    mount(head, 
       h('span.c-rank', '#'),
       h('span.c-name', 'Collection'),
       ...COLS.map(([k, label, t]) => h('button.c-' + k + (pref.sort === k ? '.on' : ''), {
@@ -47,7 +47,7 @@ export function render(root, r) {
       }, k === 'change' ? 'Change' : label, pref.sort === k ? icon('arrowDown', 'xs') : null, t ? tip(t) : null)),
       h('span.c-spark', 'Last 7 days'),
     );
-    winEl.replaceChildren(seg([['24h', '24H'], ['7d', '7D'], ['30d', '30D']], pref.window, (v) => { pref.window = v; paintHead(); load(); }));
+    mount(winEl, seg([['24h', '24H'], ['7d', '7D'], ['30d', '30D']], pref.window, (v) => { pref.window = v; paintHead(); load(); }));
   }
 
   async function load() {
@@ -55,12 +55,12 @@ export function render(root, r) {
       const { rows } = await tool('collections', { kind, sort: pref.sort, window: pref.window, limit: 50 });
       if (stopped) return;
       const vol = rows.reduce((a, c) => a + (c.volume || 0), 0), sales = rows.reduce((a, c) => a + (c.sales || 0), 0);
-      stats.replaceChildren(
+      mount(stats, 
         h('div.stat', h('b', { tip: sats(vol) }, btc(vol, { min: 2 }), h('span.unit', ' BTC')), h('small', `${pref.window} volume`)),
         h('div.stat', h('b', compact(sales)), h('small', `${pref.window} sales`)),
       );
-      if (!rows.length) { tbody.replaceChildren(empty('No collections yet.')); return; }
-      tbody.replaceChildren(...rows.map((c, i) => {
+      if (!rows.length) { mount(tbody, empty('No collections yet.')); return; }
+      mount(tbody, ...rows.map((c, i) => {
         const ch = c.change ?? c.change24h;
         return h('a.trow', { href: `#/c/${encodeURIComponent(c.slug)}` },
           h('span.c-rank.dim', i + 1),
@@ -74,10 +74,10 @@ export function render(root, r) {
         );
       }));
       if (!strip.childElementCount) {
-        strip.replaceChildren(...rows.slice(0, 10).map((c) => h('a.tile', { href: `#/c/${encodeURIComponent(c.slug)}` }, art(c.image), h('span.tname', c.name), h('span.tfloor', btc(c.floor), ' BTC'))));
+        mount(strip, ...rows.slice(0, 10).map((c) => h('a.tile', { href: `#/c/${encodeURIComponent(c.slug)}` }, art(c.image), h('span.tname', c.name), h('span.tfloor', btc(c.floor), ' BTC'))));
       }
     } catch (e) {
-      tbody.replaceChildren(empty(e.message));
+      mount(tbody, empty(e.message));
     }
   }
 
@@ -86,7 +86,7 @@ export function render(root, r) {
       const { rows } = await tool('activity', { limit: 18 });
       if (stopped) return;
       const list = rows.filter((x) => x.listing?.item);
-      feed.replaceChildren(...(list.length ? list.map((a) => h('a.feed-row', { href: `#/i/${encodeURIComponent(a.listing.item.id)}` },
+      mount(feed, ...(list.length ? list.map((a) => h('a.feed-row', { href: `#/i/${encodeURIComponent(a.listing.item.id)}` },
         h('span.ago.dim', ago(a.ts)),
         art(a.listing.item.art, { cls: 'thumb sm' }),
         h('span.fn', itemName(a.listing.item)),

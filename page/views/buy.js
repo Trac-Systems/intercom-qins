@@ -1,5 +1,5 @@
 // Buy one listing: quote → choose where it lands → buy → progress in the trades drawer.
-import { h, icon } from '../lib/dom.js';
+import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, tip, spinner, seg } from '../lib/ui.js';
 import { itemName } from '../lib/fmt.js';
@@ -18,7 +18,7 @@ export async function ensureWallet() {
 export function destPicker() {
   const st = { to: wallet.canVaultReceive() ? 'wallet' : 'market' };
   const el = h('div');
-  const paint = () => el.replaceChildren(
+  const paint = () => mount(el, 
     h('label.flabel', 'Receive in', tip('TAP Wallet vault: the item lands in a new quantum-safe vault in your wallet. Market: it lands in this app, ready to list again.')),
     seg(wallet.canVaultReceive() ? [['wallet', 'TAP Wallet vault'], ['market', 'Market (to resell)']] : [['market', 'Market (to resell)']], st.to, (v) => { st.to = v; paint(); }, 'full'),
   );
@@ -56,12 +56,12 @@ export async function buyOne(l) {
   let q;
   try {
     q = await tool('quote', { listingIds: [l.id], payer: wallet.payer() });
-    sum.replaceChildren(feeRows(q), !q.coinsOk ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
+    mount(sum, feeRows(q), !q.coinsOk ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
     btn.disabled = !q.coinsOk;
-    btn.replaceChildren('Buy for ', price(q.total));
-  } catch (e) { sum.replaceChildren(h('p.err', e.message)); return; }
+    mount(btn, 'Buy for ', price(q.total));
+  } catch (e) { mount(sum, h('p.err', e.message)); return; }
   btn.onclick = async () => {
-    btn.disabled = true; btn.replaceChildren(spinner(), 'Starting');
+    btn.disabled = true; mount(btn, spinner(), 'Starting');
     try {
       const to = await dest.resolve();
       const { trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to });
@@ -71,7 +71,7 @@ export async function buyOne(l) {
       t.openTrades();
     } catch (e) {
       toast(e.message, 'bad');
-      btn.disabled = false; btn.replaceChildren('Try again');
+      btn.disabled = false; mount(btn, 'Try again');
     }
   };
 }

@@ -1,6 +1,6 @@
 // Trades: live progress per trade (asking → queued → grinding → sign → signed → broadcast → confirmed | failed).
 // When trades reach "sign", TAP Wallet signs them (one signPsbts call for all that are waiting), then sign_done.
-import { h, icon } from '../lib/dom.js';
+import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, tip, spinner } from '../lib/ui.js';
 import { itemName, dur, short } from '../lib/fmt.js';
@@ -73,7 +73,7 @@ export async function signNow(only) {
 }
 
 function stateLine(t) {
-  const sellerQ = t.listing?.seller?.queue;
+  const sellerQ = t.queue ?? t.listing?.seller?.queue;
   switch (t.state) {
     case 'asking': return [spinner(), 'Asking the seller'];
     case 'queued': return [icon('clock', 's'), `In line${sellerQ ? ` (${sellerQ} ahead)` : ''}${t.eta ? ` · about ${dur(etaLeft(t))}` : ''}`];
@@ -141,7 +141,7 @@ export function openTrades() {
     const active = rows.filter((t) => !DONE.includes(t.state));
     const done = rows.filter((t) => DONE.includes(t.state));
     const waitSign = active.filter((t) => t.state === 'sign' && !signing.has(t.tid));
-    body.replaceChildren(
+    mount(body, 
       waitSign.length > 1 && !get().inFrame ? h('button.btn.pri.wide.mb', { type: 'button', onclick: () => signNow(waitSign.map((t) => t.tid)) }, `Sign ${waitSign.length} in TAP Wallet`) : null,
       active.length ? h('div.label', `In progress · ${active.length}`) : null,
       ...active.map(tradeRow),

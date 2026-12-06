@@ -1,7 +1,7 @@
 // qord market page: boot, router, top bar.
 import { h, icon, mount } from './lib/dom.js';
 import { initTips, toast, overlay, copyField, tip } from './lib/ui.js';
-import { short, btc, sats } from './lib/fmt.js';
+import { short, btc, sats, num } from './lib/fmt.js';
 import { get, set, on } from './lib/store.js';
 import { isMock, params, ticketLogin, status as getStatus, events, tool, openInTab } from './api.js';
 import * as wallet from './wallet.js';
@@ -52,7 +52,7 @@ async function route() {
   current = { key, destroy: null };
   setNav(r);
   const main = document.getElementById('main');
-  main.replaceChildren();
+  mount(main);
   main.scrollTop = 0;
   window.scrollTo(0, 0);
   const mod = await views[r.view]();
@@ -81,7 +81,7 @@ function sellingChip() {
     el.dataset.tip = !s ? 'The market app is not answering.' : live
       ? `Your app is online, so buyers can buy your ${s.selling.listed} listed item${s.selling.listed === 1 ? '' : 's'}.${s.selling.queue ? ` ${s.selling.queue} waiting.` : ''}`
       : 'Your app is offline. Your listings can’t be bought until it’s back.';
-    el.replaceChildren(h('span.dot'), h('span.lbl', 'Selling: '), h('b', !s ? 'no app' : live ? 'online' : 'offline'));
+    mount(el, h('span.dot'), h('span.lbl', 'Selling: '), h('b', !s ? 'no app' : live ? 'online' : 'offline'));
   };
   on(['status'], paint); paint();
   return el;
@@ -92,14 +92,14 @@ function walletBtn() {
   const paint = () => {
     const w = get().wallet, inFrame = get().inFrame;
     if (inFrame) {
-      el.replaceChildren(h('button.btn.pri.sm', { type: 'button', onclick: () => openInTab().catch((e) => toast(e.message, 'bad')), tip: 'TAP Wallet works in a normal browser tab. This opens the market there.' }, 'Open Market', icon('external', 's')));
+      mount(el, h('button.btn.pri.sm', { type: 'button', onclick: () => openInTab().catch((e) => toast(e.message, 'bad')), tip: 'TAP Wallet works in a normal browser tab. This opens the market there.' }, 'Open Market', icon('external', 's')));
       return;
     }
     if (w.connected) {
-      el.replaceChildren(h('button.btn.sec.sm.acct', { type: 'button', onclick: openSettings, tip: w.address },
+      mount(el, h('button.btn.sec.sm.acct', { type: 'button', onclick: openSettings, tip: w.address },
         h('span.avatar'), h('span.mono', short(w.address, 5, 4))));
     } else {
-      el.replaceChildren(h('button.btn.pri.sm', {
+      mount(el, h('button.btn.pri.sm', {
         type: 'button',
         onclick: async () => {
           if (!w.present) { toast('Install or unlock TAP Wallet, then reload', 'bad'); return; }
@@ -165,7 +165,7 @@ function openSearch() {
   const m = overlay({ kind: 'palette', title: 'Search', body: [h('div.field.big', icon('search', 's'), input), list] });
   const run = async () => {
     const q = input.value.trim(), my = ++seq;
-    if (!q) { list.replaceChildren(h('p.muted.pad', 'Type to search')); return; }
+    if (!q) { mount(list, h('p.muted.pad', 'Type to search')); return; }
     try {
       const r = await tool('search', { q });
       if (my !== seq) return;
@@ -173,9 +173,13 @@ function openSearch() {
       if (r.collections.length) rows.push(h('div.sr-h', 'Collections'));
       for (const c of r.collections) rows.push(h('a.sr-row', { href: `#/c/${encodeURIComponent(c.slug)}`, onclick: () => m.close() }, art(c.image, { cls: 'thumb' }), h('span.t', c.name, badge(c.verified)), h('span.v', btc(c.floor), h('small', ' floor'))));
       if (r.items.length) rows.push(h('div.sr-h', 'Items'));
-      for (const it of r.items) rows.push(h('a.sr-row', { href: `#/i/${encodeURIComponent(it.id)}`, onclick: () => m.close() }, art(it.art, { cls: 'thumb' }), h('span.t', it.collection?.name || 'Inscription', h('small', ' #' + it.number.toLocaleString('en-US'))), h('span.v.mono', short(it.id, 6, 4))));
-      list.replaceChildren(...(rows.length ? rows : [h('p.muted.pad', 'Nothing found')]));
-    } catch (e) { list.replaceChildren(h('p.err.pad', e.message)); }
+      // docs: items are Item; the app returns Listing rows (item + price). Accept both.
+      for (const row of r.items) {
+        const it = row.item || row;
+        rows.push(h('a.sr-row', { href: `#/i/${encodeURIComponent(it.id)}`, onclick: () => m.close() }, art(it.art, { cls: 'thumb' }), h('span.t', it.collection?.name || 'Inscription', h('small', ' ' + num(it))), row.price != null ? h('span.v', btc(row.price), ' BTC') : h('span.v.mono', short(it.id, 6, 4))));
+      }
+      mount(list, ...(rows.length ? rows : [h('p.muted.pad', 'Nothing found')]));
+    } catch (e) { mount(list, h('p.err.pad', e.message)); }
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 160); });
   input.addEventListener('keydown', (e) => {
@@ -196,7 +200,7 @@ export function openSettings() {
       h('div.card.pad',
         kv('Address', h('span.mono', short(w.address, 8, 6))),
         kv('Vault features', w.caps?.vault?.list ? 'yes' : 'no', 'Lets this page see your TAP Wallet vaults and move items into the market.'),
-        h('button.btn.ghost.sm', { type: 'button', onclick: () => { wallet.disconnect(); m.close(); } }, 'Disconnect'))));
+        h('div.kv', h('span'), h('button.link', { type: 'button', onclick: () => { wallet.disconnect(); m.close(); } }, 'Disconnect')))));
   }
   if (s) {
     body.push(h('div.sect', h('div.label', 'Market app'),
@@ -217,13 +221,6 @@ export function openSettings() {
   const m = overlay({ kind: 'drawer', title: 'Settings', body });
 }
 
-// ---------- frame banner ----------
-function frameBanner() {
-  return h('div.framebar',
-    h('span', 'View only here. Buying and selling need TAP Wallet in a browser tab.'),
-    h('button.btn.pri.sm', { type: 'button', onclick: () => openInTab().catch((e) => toast(e.message, 'bad')) }, 'Open Market', icon('external', 's')));
-}
-
 // ---------- boot ----------
 async function boot() {
   const inFrame = window.top !== window || params.get('frame') === '1';
@@ -236,7 +233,7 @@ async function boot() {
   try { await ticketLogin(); } catch (e) { toast('Login failed: ' + e.message, 'bad'); }
 
   const app = document.getElementById('app');
-  mount(app, topbar(), inFrame ? frameBanner() : null, h('main#main'));
+  mount(app, topbar(), h('main#main'));
   if (!inFrame) wallet.detect();
   await refreshStatus();
   events(fanout, (live) => set({ live }));

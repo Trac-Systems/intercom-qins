@@ -58,10 +58,15 @@ export function short(s, a = 6, b = 4) {
   return s.length <= a + b + 1 ? s : `${s.slice(0, a)}…${s.slice(-b)}`;
 }
 
+export function num(item) {
+  if (!item) return '';
+  return item.number != null ? '#' + Number(item.number).toLocaleString('en-US') : short(item.id, 6, 4);
+}
+
 export function itemName(item) {
   if (!item) return '';
   const base = item.collection?.name || 'Inscription';
-  return item.number != null ? `${base} #${item.number.toLocaleString('en-US')}` : base;
+  return item.number != null ? `${base} #${Number(item.number).toLocaleString('en-US')}` : `${base} ${short(item.id, 6, 4)}`;
 }
 
 // Parse a typed amount. unit 'btc' or 'sats' → integer sats or null.

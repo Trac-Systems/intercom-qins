@@ -1,5 +1,5 @@
 // Cart drawer: items, quote (price + fee + network fee), Buy all.
-import { h, icon } from '../lib/dom.js';
+import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, spinner, empty, presence } from '../lib/ui.js';
 import { itemName } from '../lib/fmt.js';
@@ -21,11 +21,11 @@ export function openCart(opts = {}) {
   async function paint() {
     const cart = get().cart;
     if (!cart.length) {
-      list.replaceChildren(empty('Your cart is empty.'));
-      sum.replaceChildren(); btn.disabled = true; btn.textContent = 'Buy all';
+      mount(list, empty('Your cart is empty.'));
+      mount(sum); btn.disabled = true; btn.textContent = 'Buy all';
       return;
     }
-    list.replaceChildren(
+    mount(list, 
       h('div.cart-top', h('b', `${cart.length} item${cart.length === 1 ? '' : 's'}`), h('button.link', { type: 'button', onclick: () => setCart([]) }, 'Clear')),
       ...cart.map((l) => h('div.crow',
         art(l.item.art, { cls: 'thumb' }),
@@ -36,33 +36,38 @@ export function openCart(opts = {}) {
     const p = wallet.payer();
     if (!p) {
       const subtotal = cart.reduce((a, l) => a + l.price, 0);
-      sum.replaceChildren(h('div.card.pad.sum', h('div.kv', h('span', 'Subtotal'), h('span.r', price(subtotal))), h('p.dim.small', 'Connect TAP Wallet to see fees and the total.')));
-      btn.disabled = false; btn.replaceChildren(get().inFrame ? 'Open Market to buy' : 'Connect TAP Wallet');
+      mount(sum, h('div.card.pad.sum', h('div.kv', h('span', 'Subtotal'), h('span.r', price(subtotal))), h('p.dim.small', 'Connect TAP Wallet to see fees and the total.')));
+      btn.disabled = false; mount(btn, get().inFrame ? 'Open Market to buy' : 'Connect TAP Wallet');
       return;
     }
-    sum.replaceChildren(h('div.center.pad', spinner()));
+    mount(sum, h('div.center.pad', spinner()));
     try {
       const q = await tool('quote', { listingIds: cart.map((l) => l.id), payer: p });
       if (my !== seq) return;
-      sum.replaceChildren(feeRows(q), q.needsSplit ? h('p.dim.small', 'Your coins get split first (one extra signature).') : null, !q.coinsOk ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet.') : null);
+      mount(sum, feeRows(q), q.needsSplit ? h('p.dim.small', 'Your coins get split first (one extra signature).') : null, !q.coinsOk ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet.') : null);
       btn.disabled = !q.coinsOk;
-      btn.replaceChildren(`Buy ${cart.length} for `, price(q.total));
+      mount(btn, `Buy ${cart.length} for `, price(q.total));
       btn.dataset.split = q.needsSplit ? '1' : '';
-    } catch (e) { sum.replaceChildren(h('p.err', e.message)); }
+    } catch (e) { mount(sum, h('p.err', e.message)); }
   }
 
   btn.onclick = async () => {
     if (!wallet.payer()) { if (await ensureWallet()) paint(); return; }
     const cart = get().cart.slice();
     if (!cart.length) return;
-    btn.disabled = true; btn.replaceChildren(spinner(), 'Starting');
+    btn.disabled = true; mount(btn, spinner(), 'Starting');
     try {
       let trades = [];
       const slugs = new Set(cart.map((l) => l.item.collection?.slug));
       if (btn.dataset.split && opts.sweep && slugs.size === 1) {
         // Coins must be split: use sweep, which returns the split PSBT to sign first.
         const r = await tool('sweep', { slug: opts.sweep.slug, count: cart.length, maxPrice: Math.max(...cart.map((l) => l.price)), payer: wallet.payer(), to: await dest.resolve() });
-        if (r.split?.psbt) await wallet.signAndPushSplit(r.split.psbt);
+        if (r.split?.psbt) {
+          // coins first get split into one coin per buy; once that confirms, Buy all again
+          await wallet.signAndPushSplit(r.split.psbt);
+          toast('Coins are being prepared. Buy again after 1 confirmation.');
+        }
+        for (const f of r.failed || []) toast(f.message || f.code, 'bad');
         trades = r.trades;
       } else {
         for (const l of cart) {
@@ -78,7 +83,7 @@ export function openCart(opts = {}) {
       t.openTrades();
     } catch (e) {
       toast(e.message, 'bad');
-      btn.disabled = false; btn.replaceChildren('Try again');
+      btn.disabled = false; mount(btn, 'Try again');
     }
   };
 

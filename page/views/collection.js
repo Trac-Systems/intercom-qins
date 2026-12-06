@@ -1,8 +1,8 @@
 // Collection: header, Items (filters, sweep, grid/list) / Activity / Analytics.
-import { h, s, icon } from '../lib/dom.js';
+import { h, s, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, presence, seg, sw, tip, toast, empty, skeletonRows, overlay } from '../lib/ui.js';
-import { btc, compact, pct, itemName, parseAmount, ago, sats, SATS } from '../lib/fmt.js';
+import { btc, compact, pct, itemName, num, parseAmount, ago, sats, SATS } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { onAreas } from '../app.js';
 import { get, on, inCart, toggleCart, setCart } from '../lib/store.js';
@@ -25,7 +25,7 @@ export function render(root, r) {
 
   function paintHeader(c) {
     const stat = (label, v, t) => h('div.stat', h('b', v), h('small', label, t ? tip(t) : null));
-    header.replaceChildren(
+    mount(header, 
       art(c.image, { cls: 'hero' }),
       h('div.col-title',
         h('div.nm', h('h1', c.name), badge(c.verified), h('span.kindtag', c.kind === 'dmt' ? 'DMT' : 'Ordinals')),
@@ -42,7 +42,7 @@ export function render(root, r) {
   }
 
   function paintTabs() {
-    tabsEl.replaceChildren(...[['items', 'Items'], ['activity', 'Activity'], ['analytics', 'Analytics']].map(([k, l]) =>
+    mount(tabsEl, ...[['items', 'Items'], ['activity', 'Activity'], ['analytics', 'Analytics']].map(([k, l]) =>
       h('button' + (k === tab ? '.on' : ''), { type: 'button', onclick: () => { tab = k; history.replaceState(null, '', `#/c/${encodeURIComponent(slug)}${k === 'items' ? '' : '?tab=' + k}`); paintTabs(); paintBody(); } }, l)));
   }
 
@@ -72,7 +72,7 @@ export function render(root, r) {
       paintHeader(res.collection);
       if (tab === 'items') { paintRail(); paintToolbar(); paintSweep(); paintGrid(); }
     } catch (e) {
-      header.replaceChildren(h('div', h('h1', 'Collection'), h('p.err', e.message)));
+      mount(header, h('div', h('h1', 'Collection'), h('p.err', e.message)));
     }
   }
 
@@ -96,7 +96,7 @@ export function render(root, r) {
       return det;
     });
     const active = (f.min != null || f.max != null || Object.values(f.attrs).some((v) => v.length));
-    rail.replaceChildren(
+    mount(rail, 
       h('div.rail-head', h('b', 'Filters'), active ? h('button.link', { type: 'button', onclick: () => { f.min = f.max = null; f.attrs = {}; load(); } }, 'Clear') : null,
         h('button.ib.rail-close', { type: 'button', onclick: () => document.body.classList.remove('rail-open'), 'aria-label': 'Close filters' }, icon('close'))),
       h('div.fgroup.open', h('div.fsum', 'Price', h('span.dim', 'BTC')), h('div.prange', priceIn('min', 'Min'), h('span.dim', 'to'), priceIn('max', 'Max'))),
@@ -106,14 +106,14 @@ export function render(root, r) {
 
   function paintToolbar() {
     const n = data?.listings.length || 0;
-    toolbar.replaceChildren(
+    mount(toolbar, 
       h('button.btn.sec.sm.filter-btn', { type: 'button', onclick: () => document.body.classList.add('rail-open') }, icon('filter', 's'), 'Filters'),
       h('span.count-lbl', h('b', n), ` listed${prefs.online ? ' online' : ''}`),
       h('div.sp'),
       h('label.onl', sw(prefs.online, (v) => { prefs.online = v; load(); }, 'Online sellers only'), h('span', 'Online sellers'),
         tip('A seller’s app must be running to sell. Offline listings can’t be bought right now.')),
       h('div.selectwrap', h('select', { 'aria-label': 'Sort', onchange: (e) => { prefs.sort = e.target.value; load(); } },
-        [['price', 'Price: low to high'], ['recent', 'Recently listed'], ['number', 'Number']].map(([v, l]) => h('option', { value: v, selected: prefs.sort === v }, l))), icon('chevron', 'xs')),
+        [['price', 'Price: low to high'], ['recent', 'Recently listed'], ['number', 'Lowest number']].map(([v, l]) => h('option', { value: v, selected: prefs.sort === v }, l))), icon('chevron', 'xs')),
       seg([['grid', icon('grid', 's')], ['list', icon('list', 's')]], prefs.view, (v) => { prefs.view = v; paintToolbar(); paintGrid(); }, 'icons'),
     );
   }
@@ -148,11 +148,11 @@ export function render(root, r) {
       const t = c.reduce((a, l) => a + l.price, 0);
       range.style.setProperty('--p', maxN ? (sweepN / maxN) * 100 + '%' : '0%');
       nIn.value = sweepN;
-      info.replaceChildren(sweepN ? [h('span.dim', 'Total '), price(t)] : h('span.dim', 'Pick how many'));
+      mount(info, ...(sweepN ? [h('span.dim', 'Total '), price(t)] : [h('span.dim', 'Pick how many')]));
       addBtn.disabled = !sweepN;
-      addBtn.replaceChildren(icon('cart', 's'), sweepN ? `Add ${sweepN}` : 'Add');
+      mount(addBtn, icon('cart', 's'), sweepN ? `Add ${sweepN}` : 'Add');
     }
-    sweepBar.replaceChildren(
+    mount(sweepBar, 
       h('div.sw-l', icon('sweep', 's'), h('b', 'Sweep'), tip('Adds the cheapest items from online sellers to your cart, up to your max price each.')),
       range, nIn,
       h('div.field.sm.maxp', maxIn, h('span.dim', 'BTC')),
@@ -191,11 +191,11 @@ export function render(root, r) {
     const ls = data?.listings || [];
     grid.className = 'items ' + prefs.view;
     if (!ls.length) {
-      grid.replaceChildren(empty(prefs.online ? 'No online listings match.' : 'No listings match.', prefs.online ? h('button.btn.sec.sm', { type: 'button', onclick: () => { prefs.online = false; load(); } }, 'Show offline too') : null));
+      mount(grid, empty(prefs.online ? 'No online listings match.' : 'No listings match.', prefs.online ? h('button.btn.sec.sm', { type: 'button', onclick: () => { prefs.online = false; load(); } }, 'Show offline too') : null));
       return;
     }
     if (prefs.view === 'list') {
-      grid.replaceChildren(h('div.lrow.lhead', h('span.l-item', 'Item'), h('span.l-price', 'Price'), h('span.l-seller', 'Seller'), h('span.l-ago', 'Listed'), h('span.l-act', '')),
+      mount(grid, h('div.lrow.lhead', h('span.l-item', 'Item'), h('span.l-price', 'Price'), h('span.l-seller', 'Seller'), h('span.l-ago', 'Listed'), h('span.l-act', '')),
         ...ls.map((l) => h('div.lrow' + (inCart(l.id) ? '.incart' : ''), { dataset: { lid: l.id }, onclick: () => openItem(l), tabIndex: 0, onkeydown: (e) => { if (e.key === 'Enter') openItem(l); } },
           h('span.l-item', art(l.item.art, { cls: 'thumb' }), h('span', h('b', itemName(l.item)), h('small.dim', l.item.attrs.slice(0, 2).map((a) => a.value).join(' · ')))),
           h('span.l-price', price(l.price)),
@@ -203,12 +203,12 @@ export function render(root, r) {
           h('span.l-ago.dim', ago(l.ts)),
           h('span.l-act', cartBtn(l), buyBtn(l, true)))));
     } else {
-      grid.replaceChildren(...ls.map((l) => h('div.card.icard' + (inCart(l.id) ? '.incart' : '') + (!l.seller.online ? '.offline' : ''), {
+      mount(grid, ...ls.map((l) => h('div.card.icard' + (inCart(l.id) ? '.incart' : '') + (!l.seller.online ? '.offline' : ''), {
         dataset: { lid: l.id }, onclick: () => openItem(l), tabIndex: 0, onkeydown: (e) => { if (e.key === 'Enter') openItem(l); },
       },
       h('div.ic-art', art(l.item.art, { title: itemName(l.item) }), cartBtn(l)),
       h('div.ic-body',
-        h('div.ic-name', h('span', '#' + l.item.number.toLocaleString('en-US')), presence(l.seller, { full: false })),
+        h('div.ic-name', h('span', num(l.item)), presence(l.seller, { full: false })),
         h('div.ic-foot', price(l.price), buyBtn(l, true))))));
     }
     markSweep();
@@ -220,7 +220,7 @@ export function render(root, r) {
     const [col, act] = await Promise.all([data ? Promise.resolve(data) : tool('collection', { slug, limit: 1 }), tool('activity', { slug, kind: 'sale', limit: 200 })]);
     if (stopped) return wrap;
     const c = col.collection;
-    wrap.replaceChildren(
+    mount(wrap, 
       h('div.panel.chart-panel', h('div.panel-head', h('h2', 'Floor price'), h('span.dim', '30 days')), lineChart(c.chart || [])),
       h('div.panel.chart-panel', h('div.panel-head', h('h2', 'Sales'), h('span.dim', `${act.rows.length} on chain`)), dotChart(act.rows)),
     );
@@ -231,15 +231,15 @@ export function render(root, r) {
   async function paintBody() {
     actT?.destroy(); actT = null;
     if (tab === 'items') {
-      body.replaceChildren(buildItems());
-      if (data) { paintRail(); paintToolbar(); paintSweep(); paintGrid(); } else grid.replaceChildren(...skeletonRows(12, 'sk-card'));
+      mount(body, buildItems());
+      if (data) { paintRail(); paintToolbar(); paintSweep(); paintGrid(); } else mount(grid, ...skeletonRows(12, 'sk-card'));
     } else if (tab === 'activity') {
       actT = activityTable(slug);
-      body.replaceChildren(h('div.panel', actT.el));
+      mount(body, h('div.panel', actT.el));
     } else {
-      body.replaceChildren(h('div.analytics', h('div.panel.chart-panel', h('div.sk-chart'))));
+      mount(body, h('div.analytics', h('div.panel.chart-panel', h('div.sk-chart'))));
       const el = await buildAnalytics();
-      if (tab === 'analytics') body.replaceChildren(el);
+      if (tab === 'analytics') mount(body, el);
     }
   }
 
@@ -292,7 +292,7 @@ function lineChart(points) {
     for (const p of points) if (Math.abs(X(p.t) - x) < Math.abs(X(best.t) - x)) best = p;
     cross.setAttribute('x1', X(best.t)); cross.setAttribute('x2', X(best.t));
     dot.setAttribute('cx', X(best.t)); dot.setAttribute('cy', Y(best.floor));
-    tipEl.replaceChildren(h('small', day(best.t)), h('b', btc(best.floor) + ' BTC'));
+    mount(tipEl, h('small', day(best.t)), h('b', btc(best.floor) + ' BTC'));
     tipEl.classList.add('on');
     const px = (X(best.t) / W) * r.width;
     tipEl.style.left = Math.min(r.width - 110, Math.max(0, px - 55)) + 'px';
@@ -319,7 +319,7 @@ function dotChart(rows) {
     const c = s('circle.c-pt', { cx: X(p.ts), cy: Y(p.price), r: 4.5 });
     c.addEventListener('pointerenter', () => {
       const r = box.getBoundingClientRect();
-      tipEl.replaceChildren(h('small', itemName(p.listing.item) + ' · ' + ago(p.ts) + ' ago'), h('b', btc(p.price) + ' BTC'));
+      mount(tipEl, h('small', itemName(p.listing.item) + ' · ' + ago(p.ts) + ' ago'), h('b', btc(p.price) + ' BTC'));
       tipEl.classList.add('on');
       tipEl.style.left = Math.min(r.width - 160, Math.max(0, (X(p.ts) / W) * r.width - 80)) + 'px';
     });
