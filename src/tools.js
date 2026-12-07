@@ -1,6 +1,7 @@
 // Tools of docs/API.md: one table for the page (owner session) and agents (MCP). Agents never spend or move value
 // on their own: buys need the person's TAP Wallet signature on the page, moves need the person's approval there.
 import { randomBytes } from 'node:crypto';
+import { OTHER } from './book.js';
 
 const err = (code, message) => Object.assign(new Error(message), { code });
 const str = { type: 'string' };
@@ -54,6 +55,8 @@ async function collectionRows(market, { kind = 'ordinals', sort = 'volume', wind
     g.listings.push(l);
   }
   for (const c of (await market.collections.known?.(kind).catch?.(() => []) ?? [])) if (!groups.has(c.slug)) groups.set(c.slug, { collection: c, listings: [], art: c.image ?? null });
+  // "Other ordinals" stays in the table while it has sales, also when nothing is listed.
+  if (kind === 'ordinals' && !groups.has(OTHER.slug) && (market.stats?.activity({ slug: OTHER.slug, limit: 1 }) ?? []).length) groups.set(OTHER.slug, { collection: OTHER, listings: [], art: null });
   let rows = [];
   for (const [slug, g] of groups) {
     const online = g.listings.filter(l => l.online);
@@ -92,6 +95,17 @@ async function collectionView(market, { slug, sort = 'price', min, max, attrs, o
     nextCursor: start + limit < ls.length ? String(start + limit) : null };
 }
 
+const described = new Map();
+async function describeItem(market, id) {
+  if (described.has(id)) return described.get(id);
+  const c = await market.collections.classify(id).catch(() => null);
+  const meta = await market.chain.inscription(id).catch(() => null);
+  const item = { id, number: meta?.number ?? null, art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [] };
+  if (described.size > 2000) described.clear();
+  described.set(id, item);
+  return item;
+}
+
 export async function callTool(market, caller, name, args = {}) {
   const def = TOOLS.find(t => t.name === name);
   if (!def || (def.who === 'owner' && caller.kind !== 'owner')) throw err('not_found', 'Unknown tool');
@@ -100,7 +114,16 @@ export async function callTool(market, caller, name, args = {}) {
     case 'status': return market.status();
     case 'collections': return collectionRows(market, args);
     case 'collection': return collectionView(market, args);
-    case 'activity': return { rows: market.stats?.activity({ slug: args.slug, limit: Math.min(args.limit ?? 50, 200) }) ?? [] };
+    case 'activity': {
+      // Sales carry the listing id and the inscription id: describe the item so the page can show it.
+      const rows = market.stats?.activity({ slug: args.slug, limit: Math.min(args.limit ?? 50, 200) }) ?? [];
+      return { rows: await Promise.all(rows.map(async r => {
+        const live = market.book.get(r.listing);
+        const item = live?.item ?? (r.item ? await describeItem(market, r.item) : null);
+        return { kind: r.kind, price: r.price, txid: r.txid, ts: r.ts,
+          listing: { id: r.listing, item, seller: live ? { identity: live.seller } : null } };
+      })) };
+    }
     case 'item': {
       const l = market.book.get(args.id) ?? market.book.byItem(args.id);
       if (l) return { item: l.item, listing: market.listingView(l), history: market.stats?.activity({ item: l.item?.id, limit: 20 }) ?? [] };

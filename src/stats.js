@@ -183,7 +183,7 @@ export function createStats({ dataDir }) {
         row.ts >= now - RETENTION && row.ts <= now)
       .sort((a, b) => b.ts - a.ts)
       .slice(0, limit)
-      .map(({ listingId, price, txid, ts }) => ({ kind: 'sale', listing: listingId, price, txid, ts }));
+      .map(({ listingId, price, txid, ts, item, slug: s }) => ({ kind: 'sale', listing: listingId, price, txid, ts, item: item ?? null, slug: s ?? null }));
   }
 
   return { recordSale, recordFloor, summary, activity };

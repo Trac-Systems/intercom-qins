@@ -28,7 +28,7 @@ test('deduplicates verified sales by transaction ID across collection slugs and 
   const reopened = createStats({ dataDir });
   assert.equal(reopened.recordSale(first), false);
   assert.deepEqual(reopened.activity(), [
-    { kind: 'sale', listing: first.listingId, price: first.price, txid: first.txid, ts: first.ts },
+    { kind: 'sale', listing: first.listingId, price: first.price, txid: first.txid, ts: first.ts, item: first.item ?? null, slug: first.slug ?? null },
   ]);
   assert.equal(readFileSync(join(dataDir, 'sales.jsonl'), 'utf8').trim().split('\n').length, 1);
 });

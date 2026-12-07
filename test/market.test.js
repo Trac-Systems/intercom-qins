@@ -10,6 +10,7 @@ import ecc from '@bitcoinerlab/secp256k1';
 import { MemoryTransport, createMemoryHub, keyFromSeed } from '@gator/net';
 import { PinLock, LEVELS } from '@qord/vault-core';
 import { Market } from '../src/market.js';
+import { callTool } from '../src/tools.js';
 import { fakeChain, fakeCollections, memStats } from './helpers/fake-chain.js';
 
 const testLock = () => PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4);
@@ -65,6 +66,8 @@ test('a full trade between two apps over a memory swarm', { timeout: 90_000 }, a
     assert.equal(itemCoin.value, 546 + 15_000, 'item coin carries the fee reserve');
     assert.equal(S.market.vaults.row(vaultId).state, 'spent');
     await until(() => B.stats.sales.length === 1, 'buyer saw the sale');
+    const act = await callTool(B.market, { kind: 'owner' }, 'activity', {});
+    assert.equal(act.rows[0].listing.item?.id, 'ab'.repeat(32) + 'i0', 'activity rows describe the sold item');
 
     // The same payout address is refused for the next listing; without one the app makes a fresh BTC vault.
     const v2 = S.market.vaults.create();

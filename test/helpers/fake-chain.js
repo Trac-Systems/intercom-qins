@@ -62,5 +62,5 @@ export const fakeCollections = () => ({
 
 export function memStats() {
   const sales = [];
-  return { sales, recordSale(s) { if (!sales.some(x => x.txid === s.txid)) sales.push(s); }, recordFloor() {}, summary() { return { volume: sales.reduce((a, s) => a + s.price, 0), sales: sales.length, chart: [] }; }, activity() { return sales.map(s => ({ kind: 'sale', ...s })); } };
+  return { sales, recordSale(s) { if (!sales.some(x => x.txid === s.txid)) sales.push(s); }, recordFloor() {}, summary() { return { volume: sales.reduce((a, s) => a + s.price, 0), sales: sales.length, chart: [] }; }, activity() { return sales.map(s => ({ kind: 'sale', listing: s.listingId, price: s.price, txid: s.txid, ts: s.ts, item: s.item ?? null, slug: s.slug ?? null })); } };
 }
