@@ -69,6 +69,15 @@ export async function signTrades(psbtsB64, payers = []) {
   return out.map(hexToB64);
 }
 
+// Coins whose inscription the person marked spendable in TAP Wallet ("txid:vout"). qord frees their BTC with
+// split_coins only when plain BTC is short; each inscription stays at the person's address.
+export async function markedCoins() {
+  try {
+    const rows = (await tp()?.getBitcoinUtxos?.()) || [];
+    return rows.filter((u) => u?.isUserSpendable && u.inscriptions?.length).map((u) => `${u.txid}:${u.vout}`).slice(0, 50);
+  } catch { return []; }
+}
+
 // Coin split before a sweep (API: sweep → split.psbt). Sign every own input and broadcast via the wallet.
 export async function signAndPushSplit(psbtB64) {
   const hex = b64ToHex(psbtB64);

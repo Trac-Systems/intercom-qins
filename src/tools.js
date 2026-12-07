@@ -8,6 +8,8 @@ const str = { type: 'string' };
 const int = { type: 'integer' };
 const obj = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const payer = obj({ address: str, publicKey: str }, ['address']);
+// Outpoints (txid:vout) of coins whose inscription the person marked spendable in TAP Wallet (getBitcoinUtxos isUserSpendable).
+const marked = { type: 'array', items: str, maxItems: 50 };
 
 export const TOOLS = [
   { name: 'status', who: 'all', description: 'Market status: network, peers, selling online, listings, the app\'s BTC (vaults, fee coins), fee config.', inputSchema: obj() },
@@ -29,10 +31,11 @@ export const TOOLS = [
   { name: 'set_reserve', who: 'owner', description: 'Fee reserve (sats) added to every bought item and topped up on moves (page only).', inputSchema: obj({ reserve: int }, ['reserve']) },
   { name: 'approve', who: 'owner', description: 'Approve a pending agent request (page only).', inputSchema: obj({ id: str, reject: { type: 'boolean' } }, ['id']) },
   { name: 'approvals', who: 'all', description: 'Pending agent requests that wait for the person.', inputSchema: obj() },
-  { name: 'quote', who: 'all', description: 'Total cost of buying listings: price + market fee + network fee, and whether the coins suffice.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, reserve: int, feerate: int, coinType: { enum: ['p2wpkh'] } }, ['listingIds', 'payer']) },
-  { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, change: str, reserve: int, feerate: int, maxPrice: int, waitForCoins: { type: 'boolean' } }, ['listingId', 'payer']) },
-  { name: 'buy_many', who: 'all', description: 'Start buying several listings at once, each to its own address (to[i] or "market"). Needs the person\'s TAP Wallet signature.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int }, ['listingIds', 'payer']) },
-  { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int }, ['slug', 'count', 'maxPrice', 'payer']) },
+  { name: 'quote', who: 'all', description: 'Total cost of buying listings: price + market fee + network fee, and whether the coins suffice.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, reserve: int, feerate: int, coinType: { enum: ['p2wpkh'] }, marked }, ['listingIds', 'payer']) },
+  { name: 'split_coins', who: 'all', description: 'A PSBT for TAP Wallet that makes one plain coin per amount at the payer\'s address, using inscriptions marked spendable when plain BTC is short (each inscription stays at the payer\'s address). Then buy with waitForCoins.', inputSchema: obj({ payer, amounts: { type: 'array', items: int }, feerate: int, marked }, ['payer', 'amounts']) },
+  { name: 'buy', who: 'all', description: 'Start buying a listing. Nothing is spent until the person signs in TAP Wallet on the market page.', inputSchema: obj({ listingId: str, payer, to: str, change: str, reserve: int, feerate: int, maxPrice: int, waitForCoins: { type: 'boolean' }, freed: { type: 'boolean' } }, ['listingId', 'payer']) },
+  { name: 'buy_many', who: 'all', description: 'Start buying several listings at once, each to its own address (to[i] or "market"). Needs the person\'s TAP Wallet signature.', inputSchema: obj({ listingIds: { type: 'array', items: str }, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int, marked }, ['listingIds', 'payer']) },
+  { name: 'sweep', who: 'all', description: 'Start buying the N cheapest online listings of a collection up to maxPrice each. Needs the person\'s TAP Wallet signature.', inputSchema: obj({ slug: str, count: int, maxPrice: int, payer, to: { type: 'array', items: str }, change: { type: 'array', items: str }, reserve: int, feerate: int, marked }, ['slug', 'count', 'maxPrice', 'payer']) },
   { name: 'sign_done', who: 'owner', description: 'Hand back the PSBT TAP Wallet signed (page only).', inputSchema: obj({ tid: str, psbt: str }, ['tid', 'psbt']) },
   { name: 'cancel', who: 'all', description: 'Cancel a buy that is not signed yet.', inputSchema: obj({ tid: str }, ['tid']) },
   { name: 'watch', who: 'all', description: 'Alert when a collection has an online listing below a price (sats).', inputSchema: obj({ slug: str, below: int }, ['slug', 'below']) },
@@ -192,6 +195,7 @@ export async function callTool(market, caller, name, args = {}) {
       throw err('invalid_argument', 'unknown request kind');
     }
     case 'quote': return market.quote(args);
+    case 'split_coins': return market.splitPsbt(args);
     case 'buy': {
       if (Number.isSafeInteger(args.maxPrice)) { const l = market.book.get(args.listingId); if (l && l.price > args.maxPrice) throw err('price_changed', `price is ${l.price}`); }
       const { maxPrice, ...rest } = args;

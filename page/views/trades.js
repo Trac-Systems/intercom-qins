@@ -75,7 +75,7 @@ export async function signNow(only) {
 function stateLine(t) {
   const sellerQ = t.queue ?? t.listing?.seller?.queue;
   switch (t.state) {
-    case 'funding': return [icon('clock', 's'), 'Payment from your Vault confirms', tip('Starts by itself after one confirmation (about 10 minutes).')];
+    case 'funding': return [icon('clock', 's'), t.freed ? 'Freed BTC confirms' : 'Payment from your Vault confirms', tip('Starts by itself after one confirmation (about 10 minutes).')];
     case 'asking': return [spinner(), 'Asking the seller'];
     case 'queued': return [icon('clock', 's'), `In line${sellerQ ? ` (${sellerQ} ahead)` : ''}${t.eta ? ` · about ${dur(etaLeft(t))}` : ''}`];
     case 'grinding': return [icon('clock', 's'), `Seller is preparing your trade${t.eta != null ? ` · about ${dur(etaLeft(t))}` : ''}`,

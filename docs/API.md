@@ -54,10 +54,11 @@ The page supplies the payer from TAP Wallet: `payer = {address, publicKey}` (`ge
 
 | Tool | Args | Data |
 |---|---|---|
-| `quote` | `{listingIds:[…], payer, reserve?, feerate?}` | `{total, price, fee, networkFee, reserve, amounts, coinsOk, needsSplit, feerate}` (`amounts`: what each buy needs from one coin) |
-| `buy` | `{listingId, payer, to, change?, reserve?, feerate?, waitForCoins?:true}` | `{trade}`. `waitForCoins`: the payer's coin is still unconfirmed (a fresh TAP Wallet vault pay coin, `getVaultPayCoins`): the trade waits in state `funding` and starts by itself after one confirmation (2 h at most). |
-| `buy_many` | `{listingIds:[…], payer, to:[address\|"market", …], change?:[address, …], reserve?, feerate?}` | `{trades:[Trade], failed:[{listingId, code, message}], split?:{psbt}}` |
-| `sweep` | `{slug, count, maxPrice, payer, to?:[…], change?:[…], reserve?, feerate?}` | as `buy_many`, for the `count` cheapest online listings ≤ `maxPrice` |
+| `quote` | `{listingIds:[…], payer, reserve?, feerate?, marked?}` | `{total, price, fee, networkFee, reserve, amounts, coinsOk, needsSplit, freeUp, feerate}` (`amounts`: what each buy needs from one coin; `freeUp`: plain BTC is short, but `split_coins` with `marked` pays) |
+| `split_coins` | `{payer, amounts:[sats, …], feerate?, marked?}` | `{psbt, outputs, kept, networkFee}`: one plain coin per amount at the payer's address. Plain coins first; then coins in `marked` (outpoints `txid:vout` whose inscription the person marked spendable in TAP Wallet, `getBitcoinUtxos()` rows with `isUserSpendable`). Each inscription stays at the payer's address in its own output (`kept`); nothing goes to a seller. Sign and broadcast it with TAP Wallet, then `buy` with `waitForCoins:true, freed:true`. |
+| `buy` | `{listingId, payer, to, change?, reserve?, feerate?, waitForCoins?:true}` | `{trade}`. `waitForCoins`: the payer's coin is still unconfirmed (a fresh TAP Wallet vault pay coin, `getVaultPayCoins`, or a `split_coins` coin with `freed:true`): the trade waits in state `funding` and starts by itself after one confirmation (2 h at most). |
+| `buy_many` | `{listingIds:[…], payer, to:[address\|"market", …], change?:[address, …], reserve?, feerate?, marked?}` | `{trades:[Trade], failed:[{listingId, code, message}], split?:{psbt}}` |
+| `sweep` | `{slug, count, maxPrice, payer, to?:[…], change?:[…], reserve?, feerate?, marked?}` | as `buy_many`, for the `count` cheapest online listings ≤ `maxPrice` |
 | `sign_done` | `{tid, psbt}` (page) | `{trade}`: the PSBT signed by TAP Wallet |
 | `cancel` | `{tid}` | `{}` |
 

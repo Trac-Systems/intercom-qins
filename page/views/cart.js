@@ -1,7 +1,7 @@
 // Cart drawer: items, quote (price + fee + network fee), Buy all.
 import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
-import { price, overlay, toast, spinner, empty, presence } from '../lib/ui.js';
+import { price, overlay, toast, tip, spinner, empty, presence } from '../lib/ui.js';
 import { itemName, say } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { get, on, setCart } from '../lib/store.js';
@@ -17,6 +17,7 @@ export function openCart(opts = {}) {
   const dest = destPicker();
   const btn = h('button.btn.pri.wide', { type: 'button' }, 'Buy all');
   let seq = 0;
+  let q = null, marked = [];
 
   async function paint() {
     const cart = get().cart;
@@ -42,12 +43,17 @@ export function openCart(opts = {}) {
     }
     mount(sum, h('div.center.pad', spinner()));
     try {
-      const q = await tool('quote', { listingIds: cart.map((l) => l.id), payer: p });
+      const mk = await wallet.markedCoins();
+      const nq = await tool('quote', { listingIds: cart.map((l) => l.id), payer: p, marked: mk });
       if (my !== seq) return;
-      mount(sum, feeRows(q), q.needsSplit ? h('p.dim.small', 'Your coins get split first (one extra signature).') : null, !q.coinsOk ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet.') : null);
-      btn.disabled = !q.coinsOk;
+      q = nq; marked = mk;
+      const split = !q.coinsOk && (q.needsSplit || q.freeUp);
+      mount(sum, feeRows(q),
+        split ? h('p.dim.small', q.freeUp ? 'Uses BTC from inscriptions you marked spendable. They stay in your wallet.' : 'Your coins get split first (one extra signature).',
+          tip('The buys start by themselves after one confirmation (about 10 minutes).')) : null,
+        !q.coinsOk && !split ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet.') : null);
+      btn.disabled = !q.coinsOk && !split;
       mount(btn, `Buy ${cart.length} for `, price(q.total));
-      btn.dataset.split = q.needsSplit ? '1' : '';
     } catch (e) { mount(sum, h('p.err', say(e))); }
   }
 
@@ -58,23 +64,18 @@ export function openCart(opts = {}) {
     btn.disabled = true; mount(btn, spinner(), 'Starting');
     try {
       let trades = [];
-      const slugs = new Set(cart.map((l) => l.item.collection?.slug));
-      if (btn.dataset.split && opts.sweep && slugs.size === 1) {
-        // Coins must be split: use sweep, which returns the split PSBT to sign first.
-        const r = await tool('sweep', { slug: opts.sweep.slug, count: cart.length, maxPrice: Math.max(...cart.map((l) => l.price)), payer: wallet.payer(), to: await dest.resolve() });
-        if (r.split?.psbt) {
-          // coins first get split into one coin per buy; once that confirms, Buy all again
-          await wallet.signAndPushSplit(r.split.psbt);
-          toast('Coins are being prepared. Buy again after 1 confirmation.');
-        }
-        for (const f of r.failed || []) toast(f.message || f.code, 'bad');
-        trades = r.trades;
-      } else {
-        for (const l of cart) {
-          // one fresh vault per item
-          try { trades.push((await tool('buy', { listingId: l.id, payer: wallet.payer(), to: await dest.resolve(), change: (await wallet.receiveAddress('btc'))?.address })).trade); }
-          catch (e) { toast(`${itemName(l.item)}: ${say(e)}`, 'bad'); }
-        }
+      const quoted = q && q.amounts.length === cart.length ? q : await tool('quote', { listingIds: cart.map((l) => l.id), payer: wallet.payer(), marked });
+      const split = !quoted.coinsOk && (quoted.needsSplit || quoted.freeUp);
+      if (split) {
+        // One plain coin per buy first (from marked inscriptions too; they stay in the wallet); the buys wait for it.
+        mount(btn, spinner(), 'Approve in TAP Wallet');
+        const r = await tool('split_coins', { payer: wallet.payer(), amounts: quoted.amounts, marked });
+        await wallet.signAndPushSplit(r.psbt);
+      }
+      for (const l of cart) {
+        // one fresh vault per item
+        try { trades.push((await tool('buy', { listingId: l.id, payer: wallet.payer(), to: await dest.resolve(), change: (await wallet.receiveAddress('btc'))?.address, ...(split ? { waitForCoins: true, freed: true } : {}) })).trade); }
+        catch (e) { toast(`${itemName(l.item)}: ${say(e)}`, 'bad'); }
       }
       setCart([]);
       m.close();

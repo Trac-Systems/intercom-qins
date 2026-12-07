@@ -66,11 +66,14 @@ export async function buyOne(l) {
     ],
     foot: [btn],
   });
-  let q;
+  let q, marked = [];
   try {
-    q = await tool('quote', { listingIds: [l.id], payer: wallet.payer() });
-    mount(sum, feeRows(q), !q.coinsOk && !wallet.canVaultPay() ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
-    btn.disabled = !q.coinsOk && !wallet.canVaultPay();
+    marked = await wallet.markedCoins();
+    q = await tool('quote', { listingIds: [l.id], payer: wallet.payer(), marked });
+    mount(sum, feeRows(q),
+      !q.coinsOk && q.freeUp ? h('p.dim.small', 'Uses BTC from inscriptions you marked spendable. They stay in your wallet.', tip('One extra signature first. The buy starts by itself after one confirmation (about 10 minutes).')) : null,
+      !q.coinsOk && !q.freeUp && !wallet.canVaultPay() ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
+    btn.disabled = !q.coinsOk && !q.freeUp && !wallet.canVaultPay();
     mount(btn, 'Buy for ', price(q.total));
   } catch (e) { mount(sum, h('p.err', say(e))); return; }
   btn.onclick = async () => {
@@ -84,6 +87,12 @@ export async function buyOne(l) {
         const vq = await tool('quote', { listingIds: [l.id], payer: wallet.payer(), coinType: 'p2wpkh' });
         const coin = await wallet.vaultPayCoin(vq.amounts[0]);
         ({ trade } = await tool('buy', { listingId: l.id, payer: { address: coin.address }, to, change, waitForCoins: true }));
+      } else if (!q.coinsOk && q.freeUp) {
+        // Free the BTC on the marked inscriptions into a plain coin (inscriptions stay in the wallet); the buy waits for it.
+        mount(btn, spinner(), 'Approve in TAP Wallet');
+        const split = await tool('split_coins', { payer: wallet.payer(), amounts: q.amounts, marked });
+        await wallet.signAndPushSplit(split.psbt);
+        ({ trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to, change, waitForCoins: true, freed: true }));
       } else {
         ({ trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to, change }));
       }

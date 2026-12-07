@@ -14,6 +14,7 @@ import { sealer } from './seal.js';
 import { TradeLink, SellerDesk, BuyerDesk, tradeChannel } from './trades.js';
 import { addressScript, buyerInputWeight, feeFor, DUST, MAX_RESERVE, networkOf, scriptType, outputWeight } from './tradetx.js';
 import { readJson, writeJson } from './files.js';
+import { planFreeUp } from './freeup.js';
 import { MAX_SOURCES } from './collections/external.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
@@ -477,7 +478,7 @@ export class Market extends EventEmitter {
     return change;
   }
 
-  async quote({ listingIds, payer, feerate, reserve, coinType }) {
+  async quote({ listingIds, payer, feerate, reserve, coinType, marked }) {
     payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve);
     // coinType 'p2wpkh': price the buy for a TAP Wallet vault pay coin (P2WPKH) instead of the payer's own coin type.
     const script = coinType === 'p2wpkh' ? '0014' + '00'.repeat(20) : hex(addressScript(payer.address, this.net));
@@ -490,7 +491,15 @@ export class Market extends EventEmitter {
     const needs = rows.map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee + reserve; }).sort((a, b) => b - a);
     const coinsOk = needs.every((n, i) => (sorted[i] ?? 0) >= n);
     const total = price + fee + networkFee + reserves;
-    return { total, price, fee, networkFee, reserve: reserves, feerate, amounts: needs, coinsOk, needsSplit: !coinsOk && sorted.reduce((a, b) => a + b, 0) >= total + 1000 * rows.length, missing: rows.length !== listingIds.length };
+    const needsSplit = !coinsOk && sorted.reduce((a, b) => a + b, 0) >= total + 1000 * rows.length;
+    // freeUp: plain BTC alone does not pay, but together with the inscriptions marked spendable in TAP Wallet it does.
+    let freeUp = false;
+    if (!coinsOk && !needsSplit && coinType !== 'p2wpkh' && Array.isArray(marked) && marked.length && needs.length) {
+      const own = await this.#markedCoins(payer, marked);
+      const plain = coins.filter(c => !this.buyer.busyCoins().has(`${c.txid}:${c.vout}`)).map(c => ({ ...c, script: c.script ?? script }));
+      freeUp = !!planFreeUp({ script, marked: own, plain, amounts: needs, feerate });
+    }
+    return { total, price, fee, networkFee, reserve: reserves, feerate, amounts: needs, coinsOk, needsSplit, freeUp, missing: rows.length !== listingIds.length };
   }
 
   /** A buy whose payment coin (a fresh TAP Wallet vault pay coin) waits for its confirmation: it starts by itself. */
@@ -504,7 +513,8 @@ export class Market extends EventEmitter {
 
   #fundingView(f) {
     return { tid: f.tid, side: 'buy', listing: f.listing, price: f.listing.price, fee: f.cost.fee, networkFee: f.cost.networkFee,
-      state: f.error ? 'failed' : 'funding', error: f.error ?? null, ts: f.ts, to: f.args.to ?? 'market', payer: f.args.payer.address, txid: null };
+      state: f.error ? 'failed' : 'funding', error: f.error ?? null, ts: f.ts, to: f.args.to ?? 'market', payer: f.args.payer.address, txid: null,
+      ...(f.args.freed ? { freed: true } : {}) };
   }
 
   async retryFunding() {
@@ -529,7 +539,7 @@ export class Market extends EventEmitter {
     return { ...this.#fundingView(f), state: 'cancelled' };
   }
 
-  async buy({ listingId: id, payer, to, change, reserve, feerate, waitForCoins = false, tid }) {
+  async buy({ listingId: id, payer, to, change, reserve, feerate, waitForCoins = false, tid, freed }) {
     payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve); change = this.#change(change, payer);
     const listing = this.book.get(id);
     if (!listing || listing.verified !== true) throw err('not_found', 'listing not available');
@@ -546,7 +556,7 @@ export class Market extends EventEmitter {
       const need = cost.price + cost.fee + cost.networkFee + reserve;
       const all = await this.chain.utxos(payer.address);
       if (all.reduce((a, c) => a + c.value, 0) < need) throw err('bad_coins', 'the payment coin does not cover this buy');
-      return { trade: this.#queueFunding({ listingId: id, payer, to, change, reserve, feerate }, cost) };
+      return { trade: this.#queueFunding({ listingId: id, payer, to, change, reserve, feerate, ...(freed ? { freed: true } : {}) }, cost) };
     }
     if (!coins) throw err('bad_coins', 'not enough confirmed plain bitcoin in TAP Wallet for this buy');
     const trade = await this.buyer.start({ listing, payer, to: await this.#to(to), change, reserve, feerate, coins, ...(tid ? { tid } : {}) });
@@ -564,7 +574,7 @@ export class Market extends EventEmitter {
     return Array(n).fill(to ?? 'market');
   }
 
-  async buyMany({ listingIds, payer, to, change, reserve, feerate }) {
+  async buyMany({ listingIds, payer, to, change, reserve, feerate, marked }) {
     if (!Array.isArray(listingIds) || !listingIds.length || listingIds.length > 20) throw err('invalid_argument', '1 to 20 listings');
     const dest = this.#toList(to, listingIds.length);
     payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve);
@@ -577,38 +587,68 @@ export class Market extends EventEmitter {
     if (!trades.length && failed.some(f => f.code === 'bad_coins')) {
       const script = hex(addressScript(payer.address, this.net));
       const amounts = listingIds.map(id => this.book.get(id)).filter(Boolean).map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee + reserve; });
-      return { trades: [], failed, split: await this.splitPsbt({ payer, amounts, feerate }) };
+      return { trades: [], failed, split: await this.splitPsbt({ payer, amounts, feerate, marked }) };
     }
     return { trades, failed };
   }
 
-  async sweep({ slug, count, maxPrice, payer, to, change, reserve, feerate }) {
+  async sweep({ slug, count, maxPrice, payer, to, change, reserve, feerate, marked }) {
     if (!int(count, 1, 20)) throw err('invalid_argument', 'count 1 to 20');
     if (!int(maxPrice, DUST)) throw err('invalid_argument', 'maxPrice in sats');
     const pick = this.book.listings({ slug, online: true, includeOwn: false }).filter(l => l.price <= maxPrice && !l.busy).sort((a, b) => a.price - b.price).slice(0, count);
     if (!pick.length) throw err('not_found', 'no online listing under that price');
     const dest = Array.isArray(to) ? to.slice(0, pick.length) : to;
-    return this.buyMany({ listingIds: pick.map(l => l.id), payer, to: dest, change: Array.isArray(change) ? change.slice(0, pick.length) : change, reserve, feerate });
+    return this.buyMany({ listingIds: pick.map(l => l.id), payer, to: dest, change: Array.isArray(change) ? change.slice(0, pick.length) : change, reserve, feerate, marked });
   }
 
-  /** A PSBT that splits the payer's plain coins into one coin per buy (signed by TAP Wallet, broadcast by the page). */
-  async splitPsbt({ payer, amounts, feerate }) {
+  /**
+   * A PSBT that splits the payer's plain coins into one coin per buy (signed by TAP Wallet, broadcast by the page).
+   * marked: outpoints ("txid:vout") of coins whose inscription the person marked spendable in TAP Wallet. They are
+   * used only when plain coins do not pay, and each inscription stays at the payer's address in its own small output.
+   */
+  async splitPsbt({ payer, amounts, feerate, marked }) {
+    payer = this.#payer(payer); feerate = await this.#feerate(feerate);
+    if (!Array.isArray(amounts) || !amounts.length || amounts.length > 20 || !amounts.every(a => int(a, DUST))) throw err('invalid_argument', '1 to 20 amounts in sats');
     const script = addressScript(payer.address, this.net);
-    const coins = (await this.chain.cleanCoins(payer.address)).sort((a, b) => b.value - a.value);
+    const busy = this.buyer.busyCoins();
+    const plain = (await this.chain.cleanCoins(payer.address)).filter(c => !busy.has(`${c.txid}:${c.vout}`))
+      .map(c => ({ ...c, script: c.script ?? hex(script) }));
+    const own = Array.isArray(marked) && marked.length ? await this.#markedCoins(payer, marked) : [];
+    const plan = planFreeUp({ script, marked: own, plain, amounts, feerate });
+    if (!plan) throw err('bad_coins', own.length ? 'not enough bitcoin, even with the inscriptions marked spendable' : 'not enough plain bitcoin');
     const psbt = new bitcoin.Psbt({ network: networkOf(this.net) });
-    let sum = 0, weight = 4 * 10 + 2;
-    const need = amounts.reduce((a, b) => a + b, 0);
-    for (const c of coins) {
-      if (sum >= need + Math.ceil(feerate * (weight + outputWeight(script) * (amounts.length + 1)) / 4)) break;
-      psbt.addInput({ hash: c.txid, index: c.vout, sequence: 0xfffffffd, witnessUtxo: { script: Buffer.from(script), value: c.value } });
-      sum += c.value; weight += buyerInputWeight(script);
+    for (const c of plan.inputs) {
+      psbt.addInput({ hash: c.txid, index: c.vout, sequence: 0xfffffffd, witnessUtxo: { script: Buffer.from(fromHex(c.script)), value: c.value } });
     }
-    for (const a of amounts) psbt.addOutput({ script: Buffer.from(script), value: a });
-    weight += outputWeight(script) * (amounts.length + 1);
-    const change = sum - need - Math.ceil(feerate * weight / 4);
-    if (change < 0) throw err('bad_coins', 'not enough plain bitcoin');
-    if (change >= DUST) psbt.addOutput({ script: Buffer.from(script), value: change });
-    return { psbt: psbt.toBase64(), outputs: amounts.length };
+    for (const o of plan.outputs) psbt.addOutput({ script: Buffer.from(script), value: o.value });
+    const kept = plan.outputs.filter(o => o.kind === 'keep').length;
+    return { psbt: psbt.toBase64(), outputs: amounts.length, kept, networkFee: plan.networkFee };
+  }
+
+  /** The payer's coins among `marked` that carry inscriptions, with every inscription's sat offset (checked on ord). */
+  async #markedCoins(payer, marked) {
+    if (!Array.isArray(marked) || marked.length > 50) throw err('invalid_argument', 'at most 50 marked coins');
+    const busy = this.buyer.busyCoins();
+    const confirmed = new Map((await this.chain.utxos(payer.address)).filter(c => c.confirmed).map(c => [`${c.txid}:${c.vout}`, c]));
+    const out = [];
+    for (const outpoint of new Set(marked)) {
+      if (typeof outpoint !== 'string' || !/^[0-9a-f]{64}:\d+$/.test(outpoint)) throw err('invalid_argument', 'marked coins are txid:vout');
+      const coin = confirmed.get(outpoint);
+      if (!coin || busy.has(outpoint)) continue;
+      let o;
+      try { o = await this.chain.output(outpoint); } catch { continue; }
+      // Runes would follow the first output: such a coin is never used. A coin without inscriptions is a plain coin.
+      if (o.spent || o.address !== payer.address || o.value !== coin.value || o.runes !== false || !o.inscriptions.length) continue;
+      const offsets = [];
+      for (const id of o.inscriptions) {
+        const info = await this.chain.inscription(id).catch(() => null);
+        if (!info?.satpoint?.startsWith(outpoint + ':')) { offsets.length = 0; break; }
+        offsets.push(Number(info.satpoint.slice(outpoint.length + 1)));
+      }
+      if (offsets.length !== o.inscriptions.length || offsets.some(x => !(x >= 0 && x < coin.value))) continue;
+      out.push({ txid: coin.txid, vout: coin.vout, value: coin.value, script: o.script, offsets });
+    }
+    return out;
   }
 
   // ---------- views ----------
