@@ -2,9 +2,10 @@
   "spec": 1,
   "id": "intercom-qord",
   "name": "qord",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Quantum ordinals: trade ordinals and DMT collectibles peer to peer between quantum-safe vaults",
   "toolPrefix": "qord",
+  "icon": "page/logo.svg",
   "publisher": {
     "name": "Trac Systems"
   },
@@ -13,7 +14,7 @@
   "source": {
     "type": "github",
     "repo": "Trac-Systems/intercom-qord",
-    "tag": "v0.1.1",
+    "tag": "v0.1.2",
     "sha256": "TO_BE_FILLED_BY_RELEASE_PACK"
   },
   "runtime": {
@@ -187,5 +188,39 @@
   "compat": {
     "hub": ">=0.1 <1",
     "peers": "qord protocol v1 (docs/PROTOCOL.md)."
-  }
+  },
+  "keys": [
+    {
+      "id": "identity",
+      "label": "qord identity (signs your market messages)",
+      "kind": "network-identity",
+      "files": [
+        "{data}/keys/peer.json"
+      ]
+    },
+    {
+      "id": "swarm",
+      "label": "Network connection key",
+      "kind": "network-identity",
+      "files": [
+        "{data}/keys/swarm.json"
+      ]
+    },
+    {
+      "id": "vaults",
+      "label": "Vault keys (your listed items and the app's BTC vaults)",
+      "kind": "wallet",
+      "files": [
+        "{data}/vaults"
+      ]
+    },
+    {
+      "id": "fee-coins",
+      "label": "Fee coin keys (single-use coins that pay network fees)",
+      "kind": "wallet",
+      "files": [
+        "{data}/keys/fee-coins.json"
+      ]
+    }
+  ]
 }
