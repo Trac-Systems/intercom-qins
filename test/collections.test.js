@@ -69,8 +69,9 @@ test('loads the pinned GibNat snapshot, verifies its bytes and looks up visible 
   const ids = Object.keys(items);
   assert.equal(ids.length, count);
   assert.deepEqual(ids, [...ids].sort());
-  assert.ok(bytes.length < 1_000_000);
-  assert.deepEqual(traitValues[items[gibnatId].traits[0]], ['Background', 'Background 7', 'common']);
+  // Under the 768 KiB the AgentHub scanner reads in full.
+  assert.ok(bytes.length < 768 * 1024);
+  assert.deepEqual(traitValues[items[gibnatId][1][0]], ['Background', 'Background 7', 'common']);
   assert.deepEqual(lookupGibnat(gibnatId), {
     n: 123045, traits: { Background: 'Background 7', Base: 'Gib', Jacket: 'Jacket 9', Head: 'Head 2', Overlay: 'Gib 3' },
     rarity: 'Uncommon', traitCount: 4,

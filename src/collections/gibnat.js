@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 export const GIBNAT_ASSETS = 'https://trac-systems.github.io/gibnat-satflow-assets';
-const SNAPSHOT_SHA256 = '647d42b6944f7741806d2168502de683651e45d7202cbf25c2fd546481a5a6af';
+const SNAPSHOT_SHA256 = '1159c81c94b10a8ca4e74530d81bc4171ac4e5c0c9e32dc40776fa00f8bd161f';
 
 export function loadGibnat(bytes = readFileSync(new URL('./data/dmt-gibnat.json', import.meta.url))) {
   if (createHash('sha256').update(bytes).digest('hex') !== SNAPSHOT_SHA256) {
@@ -16,11 +16,11 @@ export const GIBNAT_TICKER = snapshot.ticker;
 
 export function lookupGibnat(id) {
   if (!Object.hasOwn(snapshot.items, id)) return null;
-  const { n, traits, rarity, traitCount } = snapshot.items[id];
+  const [n, traits, rarity, traitCount] = snapshot.items[id];
   return {
     n,
     traits: Object.fromEntries(traits.map(code => snapshot.traitValues[code].slice(0, 2))),
-    rarity,
+    rarity: snapshot.rarityLevels[rarity],
     traitCount,
   };
 }

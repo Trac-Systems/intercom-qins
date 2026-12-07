@@ -29,6 +29,7 @@ const manifest = indexRows(manifestBytes);
 if (!satflow.size || satflow.size !== manifest.size) throw new Error('Snapshot counts differ or are empty');
 
 // Store each visible layer/value/rarity tuple once. Item traits are indices into this table.
+const rarityLevels = [];
 const traitValues = [];
 const traitCodes = new Map();
 const items = {};
@@ -68,7 +69,9 @@ for (const id of [...satflow.keys()].sort()) {
   if (typeof rarity !== 'string' || !rarity || !Number.isSafeInteger(traitCount) || traitCount < 0) {
     throw new Error(`Invalid rarity or visible trait count for ${id}`);
   }
-  items[id] = { n, traits, rarity, traitCount };
+  if (!rarityLevels.includes(rarity)) rarityLevels.push(rarity);
+  // Compact row (the AgentHub scanner reads files up to 768 KiB): [number, trait codes, rarity level index, visible traits].
+  items[id] = [n, traits, rarityLevels.indexOf(rarity), traitCount];
 }
 
 const source = {
@@ -78,7 +81,7 @@ const source = {
   satflowSha256: sha256(satflowBytes),
   imageManifestSha256: sha256(manifestBytes),
 };
-const data = { source, ticker: 'dmt-gibnat', indexedThroughBlock, count: satflow.size, traitValues, items };
+const data = { source, ticker: 'dmt-gibnat', indexedThroughBlock, count: satflow.size, rarityLevels, traitValues, items };
 const bytes = Buffer.from(JSON.stringify(data) + '\n');
 const directory = new URL('../src/collections/data/', import.meta.url);
 mkdirSync(directory, { recursive: true });
