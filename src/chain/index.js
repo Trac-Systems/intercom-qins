@@ -325,6 +325,8 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
       id: data.id,
       number: data.number,
       contentType: data.content_type ?? null,
+      // A delegating inscription has no content of its own; ord serves the delegate's (effective type).
+      effectiveType: data.effective_content_type ?? data.content_type ?? null,
       contentLength: data.content_length ?? null,
       satpoint,
       outpoint,

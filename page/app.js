@@ -138,7 +138,7 @@ function topbar() {
 
   return h('header.top',
     h('div.top-row',
-      h('a.logo', { href: '#/ordinals', 'aria-label': 'qord home' }, h('img', { src: 'logo.svg', alt: '' }), h('span', 'qord')),
+      h('a.logo', { href: '#/ordinals', 'aria-label': 'Qord home' }, h('img', { src: 'logo.svg', alt: '' }), h('span', 'Qord')),
       h('nav.tabs-main', Object.values(navEls)),
       search,
       h('div.sp'),

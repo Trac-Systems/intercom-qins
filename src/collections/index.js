@@ -59,6 +59,12 @@ function descriptor({ slug, name, kind, verified }) {
 // Per-trait rarity labels ("Head Rarity") repeat what the rank says; the item shows its traits and its rank.
 const shownAttr = (a) => !/\sRarity$/i.test(a.name);
 
+// Our ord servers have no sat index, so art that reads sats (/r/sat/...) breaks there; it renders from UniSat's ord
+// (which has one) as in TAP Wallet. Checked once per inscription: content never changes.
+const SAT_RECURSION = /\/r\/sat\//;
+const SAT_INDEX_PREVIEW = 'https://static.unisat.space/preview/';
+const RENDERED = /^(?:text\/html|image\/svg\+xml)/i;
+
 async function optional(load) {
   try {
     return await load();
@@ -227,6 +233,22 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
     return descriptor(entry);
   }
 
+  async function satIndexArt(inscription, art) {
+    if (net !== 'main' || !RENDERED.test(inscription.effectiveType ?? inscription.contentType ?? '')) return art;
+    const check = await optional(() => http.immutable(`sat-recursion:${inscription.id}`, async () => {
+      let body;
+      try {
+        body = await chain.content(inscription.id, 64 * 1024);
+      } catch (error) {
+        // Too large or not text: decided for good. Network and server errors are not cached.
+        if (error instanceof RangeError || error?.message === 'Expected text or JSON content') return { sat: false };
+        throw error;
+      }
+      return { sat: typeof body === 'string' && SAT_RECURSION.test(body) };
+    }));
+    return check?.sat ? { ...art, preview: SAT_INDEX_PREVIEW + inscription.id } : art;
+  }
+
   async function ruleFor(inscription) {
     const { id, number, contentType, contentLength } = inscription;
     if (/^text\//i.test(contentType ?? '') && Number.isSafeInteger(contentLength) && contentLength <= 128) {
@@ -243,7 +265,7 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
   async function classify(id) {
     if (!isId(id)) throw new TypeError('Invalid inscription ID');
     const inscription = await chain.inscription(id);
-    const art = ordinalArt(id, inscription.contentType);
+    const art = await satIndexArt(inscription, ordinalArt(id, inscription.contentType));
     const curated = curatedEntries().find((entry) =>
       entry.ids?.includes(id) || inscription.parents.some((parent) => entry.parents?.includes(parent)),
     );

@@ -60,16 +60,29 @@ export function parseItems(json) {
     const image = [meta.image, meta.collection_page_img_url].find(allowedUrl) ?? null;
     items.set(id, { name: text(meta.name, 120) ?? undefined, attrs, image });
   }
-  // Rarer trait values score higher; rank 1 is the rarest item.
+  // Statistical rarity: an item scores the sum of (items / items with that trait value) over its traits, from the same
+  // per-value counts marketplaces show. Rank 1 is the rarest; equal scores share a rank (1, 2, 2, 4). A collection
+  // without traits has no rank.
   const counts = new Map();
   for (const item of items.values()) for (const a of item.attrs) if (!derived(a.name)) {
     const key = a.name + '\u0000' + a.value; counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const scored = [...items.values()].map(item => [item, item.attrs.reduce((sum, a) =>
-    derived(a.name) ? sum : sum + items.size / counts.get(a.name + '\u0000' + a.value), 0)]);
+  if (!counts.size) return { items, count: items.size };
+  const scored = [...items.values()].map(item => [item, rarityScore(item.attrs, counts, items.size)]);
   scored.sort((a, b) => b[1] - a[1]);
-  scored.forEach(([item], i) => { item.rank = i + 1; });
+  let rank = 0, prev = Infinity;
+  scored.forEach(([item, score], i) => {
+    if (!(Math.abs(prev - score) <= 1e-9 * Math.max(1, Math.abs(score)))) { rank = i + 1; prev = score; }
+    item.rank = rank;
+  });
   return { items, count: items.size };
+}
+
+/** One item's rarity score; terms are added smallest first so equal trait sets give the exact same sum. */
+export function rarityScore(attrs, counts, size) {
+  const terms = [];
+  for (const a of attrs) if (!derived(a.name)) terms.push(size / counts.get(a.name + '\u0000' + a.value));
+  return terms.sort((x, y) => x - y).reduce((sum, t) => sum + t, 0);
 }
 
 /**

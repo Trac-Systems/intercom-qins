@@ -274,3 +274,27 @@ test('uses testnet Ord previews and the TAP Wallet testnet reader', async () => 
   assert.equal(item.collection.slug, 'sub10k');
   assert.ok(calls.every((url) => !url.startsWith(reader)));
 });
+
+test('art that reads sats (/r/sat/) previews from an ord with a sat index; checked once, other art unchanged', async () => {
+  const satArt = '87aeec7f39914cf504523e669536f95ecaf1bfb9e31172d7458388644cd5b3cei357';
+  const plainArt = '87aeec7f39914cf504523e669536f95ecaf1bfb9e31172d7458388644cd5b3cei358';
+  const base = { ...fromFixture(`${ord}/inscription/${mintId}`), parents: [], number: 83187621, content_type: null, content_length: null, effective_content_type: 'text/html;charset=utf-8' };
+  const html = (body) => () => new Response(`<html><script>${body}</script></html>`, { headers: { 'content-type': 'text/html;charset=utf-8' } });
+  const overrides = new Map([
+    [`${ord}/inscription/${satArt}`, () => Response.json({ ...base, id: satArt })],
+    [`${ord}/inscription/${plainArt}`, () => Response.json({ ...base, id: plainArt, number: 83187622 })],
+    [`${ord}/content/${satArt}`, html("fetch('/r/sat/854398411017953/at/-1')")],
+    [`${ord}/content/${plainArt}`, html("fetch('/r/blockheight')")],
+    [`${reader}/getDmtMintHolder/${satArt}`, () => Response.json({ result: null })],
+    [`${reader}/getDmtMintHolder/${plainArt}`, () => Response.json({ result: null })],
+  ]);
+  const calls = [];
+  const collections = setup({ overrides, calls });
+  const sat = await collections.classify(satArt);
+  assert.equal(sat.art.preview, `https://static.unisat.space/preview/${satArt}`);
+  assert.equal(sat.art.content, `${ord}/content/${satArt}`);
+  const plain = await collections.classify(plainArt);
+  assert.equal(plain.art.preview, `${ord}/preview/${plainArt}`);
+  await collections.classify(satArt);
+  assert.equal(calls.filter(u => u === `${ord}/content/${satArt}`).length, 1, 'content read once');
+});

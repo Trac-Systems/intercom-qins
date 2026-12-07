@@ -25,6 +25,24 @@ test('outside collection metadata: rank by trait rarity, safe image hosts only, 
   assert.throws(() => parseItems({}), /must be a list/);
 });
 
+test('equal rarity shares a rank; trait order does not matter; a collection without traits has no rank', () => {
+  // One trait, like OMB's color: 1 red, 2 blue, 3 orange.
+  const colors = ['red', 'blue', 'blue', 'orange', 'orange', 'orange'].map((c, i) => meta(i + 1, { color: c }));
+  const { items } = parseItems(colors);
+  assert.deepEqual([...items.values()].map(i => i.rank), [1, 2, 2, 4, 4, 4]);
+  // The same traits listed in another order score the same.
+  const mixed = parseItems([
+    { id: id(1), meta: { attributes: [{ trait_type: 'A', value: 'x' }, { trait_type: 'B', value: 'y' }, { trait_type: 'C', value: 'z' }] } },
+    { id: id(2), meta: { attributes: [{ trait_type: 'C', value: 'z' }, { trait_type: 'A', value: 'x' }, { trait_type: 'B', value: 'y' }] } },
+    { id: id(3), meta: { attributes: [{ trait_type: 'A', value: 'w' }, { trait_type: 'B', value: 'v' }, { trait_type: 'C', value: 'z' }] } },
+  ]).items;
+  assert.equal(mixed.get(id(1)).rank, mixed.get(id(2)).rank);
+  assert.equal(mixed.get(id(3)).rank, 1);
+  // Runestone-like: no traits at all.
+  const plain = parseItems([meta(1, {}), meta(2, {})]).items;
+  assert.ok([...plain.values()].every(i => i.rank === undefined));
+});
+
 test('sources: only https on github.io or raw.githubusercontent.com, valid slugs and kinds', () => {
   assert.ok(validSource(SOURCE));
   assert.ok(DEFAULT_SOURCES.every(validSource));

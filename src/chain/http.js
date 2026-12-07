@@ -249,7 +249,7 @@ export function createHttp({
           const body = await readBody(response, 16_384).catch(() => '');
           throw new HttpError(url, response.status, { body });
         }
-        if (textOnly && !/^(?:text\/[^;]+|application\/(?:[\w.+-]+\+)?json)(?:\s*;|$)/i
+        if (textOnly && !/^(?:text\/[^;]+|image\/svg\+xml|application\/(?:[\w.+-]+\+)?json)(?:\s*;|$)/i
           .test(response.headers.get('content-type') ?? '')) {
           await response.body?.cancel();
           throw new TypeError('Expected text or JSON content');

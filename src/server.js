@@ -34,7 +34,7 @@ export function proof(hash, port, kind, id, challenge) {
 }
 
 /** Hosts the page may show art from (sandboxed iframes and images). */
-export const ART_HOSTS = ['https://ord-tw.tap-hosting.xyz', 'https://ord-tm.tap-hosting.xyz', 'https://dmt.tapalytics.xyz', 'http://trac.intern.ungueltig.com:55002'];
+export const ART_HOSTS = ['https://ord-tw.tap-hosting.xyz', 'https://ord-tm.tap-hosting.xyz', 'https://dmt.tapalytics.xyz', 'http://trac.intern.ungueltig.com:55002', 'https://static.unisat.space'];
 
 async function body(req) {
   need(/^application\/json(?:[;\s]|$)/iu.test(req.headers['content-type'] ?? ''), 'unsupported_media_type', 'Send application/json');
