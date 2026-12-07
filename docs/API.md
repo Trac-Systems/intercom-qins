@@ -29,8 +29,8 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 `Trade`: `{tid, side:"buy"|"sell", listing, price, fee, networkFee, state, eta?, psbt?, txid?, error?, ts}`;
   states: `funding → asking → queued → grinding → sign → signed → broadcast → confirmed`, or `failed`/`cancelled`; `payer` = the paying address (sign its inputs by address when it is a vault pay coin).
 
-Indexed GibNat items have names such as `GibNat #123045` and can be filtered with `attrs` such as `{"Jacket":"Jacket 9"}`.
-For `dmt-gibnat`, `sort:"rarity"` orders listings Mythic, Rare, Uncommon, Common, then items without a rarity. Ties use price.
+Items of collections that publish metadata (read at runtime, see PROTOCOL.md) carry the published name, traits, `rank` and `of`, and can be filtered with `attrs` such as `{"Jacket":"Jacket 9"}`.
+`sort:"rarity"` orders listings by `rank` (1 = rarest), then items without a rank; ties use price. `ranked` says whether any listing has a rank.
 
 ## Sell
 

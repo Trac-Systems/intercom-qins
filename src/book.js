@@ -138,11 +138,17 @@ export class Book {
     } finally { this.#checking = false; }
   }
 
+  /** Collection metadata changed (outside sources refreshed): describe the listed items again. */
+  async redescribe() {
+    for (const row of this.#rows.values()) if (row.item) row.item = await this.#describe(row).catch(() => row.item);
+    this.onChange('book');
+  }
+
   async #describe(row) {
     const first = row.items[0].id;
     const c = await this.collections.classify(first);
     const meta = await this.chain.inscription(first).catch(() => null);
-    return { id: first, number: meta?.number ?? row.items[0].n ?? null, ...(c.name ? { name: c.name } : {}), art: c.art, collection: c.collection ?? OTHER, attrs: c.attrs ?? [],
+    return { id: first, number: meta?.number ?? row.items[0].n ?? null, ...(c.name ? { name: c.name } : {}), ...(c.rank ? { rank: c.rank, of: c.of } : {}), art: c.art, collection: c.collection ?? OTHER, attrs: c.attrs ?? [],
       outpoint: row.outpoint, value: row.value, count: row.items.length };
   }
 

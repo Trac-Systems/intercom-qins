@@ -30,6 +30,7 @@ function content(res, close) {
   const rows = [
     ['Inscription', h('span.r', h('span.mono', short(item.id, 8, 6)), h('button.ib.xs', { type: 'button', onclick: () => copy(item.id), 'aria-label': 'Copy id' }, icon('copy', 's')))],
     item.number != null ? ['Number', h('span.r', '#' + Number(item.number).toLocaleString('en-US'))] : null,
+    item.rank ? ['Rarity rank', h('span.r', `${Number(item.rank).toLocaleString('en-US')} of ${Number(item.of).toLocaleString('en-US')}`)] : null,
     item.outpoint ? ['Output', h('span.r.mono', { tip: item.outpoint }, short(item.outpoint, 8, 4))] : null,
     l ? ['Seller', h('span.r.mono', { tip: l.seller.identity }, short(l.seller.identity, 6, 4))] : null,
     l ? ['Listed', h('span.r', ago(l.ts) + ' ago')] : null,

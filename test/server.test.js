@@ -26,7 +26,7 @@ test('ticket login, session cookie, agent token, owner-only tools, host and orig
     const pageHeaders = await fetch(base, { method: 'HEAD' });
     assert.equal(pageHeaders.status, 200);
     const csp = pageHeaders.headers.get('content-security-policy').split('; ');
-    assert.ok(csp.find(rule => rule.startsWith('img-src ')).includes('https://trac-systems.github.io/gibnat-satflow-assets/'));
+    assert.ok(csp.find(rule => rule.startsWith('img-src ')).includes('https://*.github.io'));
     assert.ok(csp.find(rule => rule.startsWith('frame-src ')).includes('https://dmt.tapalytics.xyz'));
     assert.ok(csp.includes("script-src 'self'"));
     // Agent token through the client (with the server's proof).

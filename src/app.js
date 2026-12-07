@@ -6,6 +6,8 @@ import { SwarmTransport, loadOrCreateKey } from '@gator/net';
 import { RELAYS } from '@gator/bundle/src/relays.js';
 import { createChain } from './chain/index.js';
 import { createCollections } from './collections/index.js';
+import { createExternal } from './collections/external.js';
+import { forgetDescriptions } from './tools.js';
 import { createStats } from './stats.js';
 import { Market } from './market.js';
 import { serve } from './server.js';
@@ -26,16 +28,23 @@ export async function startApp({ dataDir, net = 'main', port, swarmPort, bootstr
     const cacheDir = join(dataDir, 'cache', net);
     const chain = createChain({ net, cacheDir, log: { warn: log } });
     const live = { curated: [] };
-    const collections = createCollections({ chain, net, cacheDir, config: live });
+    // Collections are outside assets: their metadata is read at runtime from the sources in the signed config.
+    // Under node --test nothing is fetched from collection sources (tests never contact live services).
+    const offline = async () => { throw new Error('collection sources are off in tests'); };
+    const external = createExternal({ cacheDir, log, fetchImpl: process.env.NODE_TEST_CONTEXT ? offline : undefined });
+    const collections = createCollections({ chain, net, cacheDir, config: live, external });
     const stats = createStats({ dataDir: join(dataDir, 'stats', net) });
     market = new Market({ dataDir, net, transport, wallet, chain, collections, stats, log });
     market.version = version;
-    const syncConfig = () => { live.curated = market.config.curated ?? []; };
+    const syncConfig = () => { live.curated = market.config.curated ?? []; external.setSources(market.config.collectionSources); };
+    external.onChange(() => { forgetDescriptions(); market.book.redescribe().catch(() => {}); market.changed('collections'); });
+    const externalTimer = setInterval(() => external.tick(), 30 * 60_000); externalTimer.unref?.();
     syncConfig();
     market.on('change', a => { if (a === 'config') syncConfig(); });
     await market.start();
     let closing;
     const close = () => closing ??= (async () => {
+      clearInterval(externalTimer);
       try { await http?.close(); } catch {}
       try { await market.close(); } catch {}
       try { await transport.close(); } catch {}

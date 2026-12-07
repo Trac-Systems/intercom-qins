@@ -17,7 +17,8 @@ test('every host in the app source is declared in agenthub.json permissions.netw
   for (const dir of dirs) for (const file of files(join(root, dir))) {
     for (const [, host] of readFileSync(file, 'utf8').matchAll(/https?:\/\/([a-zA-Z0-9.-]+)/gu)) {
       if (host === '127.0.0.1' || host === 'localhost') continue;
-      if (!declared.has(host)) missing.add(host + ' (' + file.slice(root.length) + ')');
+      const wild = [...declared].some(d => d.startsWith('*.') && host.endsWith(d.slice(1)) && host.split('.').length === d.split('.').length);
+      if (!declared.has(host) && !wild) missing.add(host + ' (' + file.slice(root.length) + ')');
     }
   }
   assert.deepEqual([...missing], []);

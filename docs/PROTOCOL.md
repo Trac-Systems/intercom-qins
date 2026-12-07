@@ -79,7 +79,9 @@ limited). Sellers repeat their last 50 `sold` messages in the 15-minute announce
 {"t":"config","v":1,"seq":3,"feeBps":150,"feeAddress":{"main":"bc1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lst5m9w9","test":"tb1…"},
  "feeXpub":{"main":"zpub…","test":null},
  "curated":[{"slug":"…","name":"…","parents":["<inscription id>"],"ids":[],"image":"<inscription id>"}],
- "relays":["<hyperswarm key hex>"],"ts":…}
+ "relays":["<hyperswarm key hex>"],
+ "collectionSources":[{"slug":"dmt-gibnat","name":"GibNat","kind":"dmt","ticker":"dmt-gibnat",
+   "items":"https://trac-systems.github.io/gibnat-satflow-assets/satflow-gibnats.json","icon":"https://…/icon.jpg"}],"ts":…}
 ```
 
 The newest `seq` wins and is stored. Releases ship a default config with the same fields; the fee can change without a
@@ -90,16 +92,16 @@ Fee address: with `feeXpub[net]` (a BIP84 account key, xpub/zpub or tpub/vpub) t
 `m/0/<day>` under it, day = UTC days since 2026-12-01; a seller accepts the previous, current and next day's address.
 Without it, `feeAddress[net]`.
 
-### GibNat metadata
+### Collections are outside assets
 
-qord checks GibNat membership with the TAP reader's successful mint holder and matching DMT deployment, as for other
-DMT tickers. After verification, `dmt-gibnat` mints in the bundled 5,598-item snapshot through block 965,673 get names,
-visible traits, rarity and WebP previews. Verified mints outside the snapshot keep the generic DMT attributes and preview.
-
-qord verifies the snapshot's pinned SHA-256 on startup. The archive checksum in the signed app list covers the snapshot.
-To refresh it, run `node scripts/build-gibnat.mjs <satflow-gibnats.json> <image-manifest.json>` and update the SHA-256 in the loader.
-The generated file records both input hashes and shares a table of layer values and their rarities across items.
-[GibNat Satflow Assets](https://github.com/Trac-Systems/gibnat-satflow-assets)
+qord never ships collection data. Each collection publishes its own metadata in the common ordinals format
+(`[{id, meta: {name, attributes: [{trait_type, value}], image | collection_page_img_url}}]`), and `collectionSources`
+in the signed config says where (https on `*.github.io` or `raw.githubusercontent.com`; GibNat is the built-in default).
+Apps read every source at runtime, cache it, refresh it every 6 hours with its ETag and keep the last copy when a source
+is unreachable. New or changed collections therefore never need a qord release. A DMT source applies only to verified
+mints of its ticker (TAP reader mint holder and matching deployment, as for every DMT ticker); an ordinals source
+groups the listed inscription ids into one collection. Items get the published name, traits (per-trait rarity labels
+hidden), image (renderer or inscription as fallback) and a rarity rank from the traits (rank 1 = rarest).
 
 ## Trade (sealed messages on `qord/v1/t/<recipient>`)
 

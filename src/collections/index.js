@@ -1,6 +1,5 @@
 import { CHAIN_ENDPOINTS, INSCRIPTION_ID } from '../chain/index.js';
 import { createHttp, HttpError } from '../chain/http.js';
-import { GIBNAT_ASSETS, GIBNAT_TICKER, lookupGibnat } from './gibnat.js';
 
 const TAP_ENDPOINTS = {
   main: {
@@ -57,14 +56,8 @@ function descriptor({ slug, name, kind, verified }) {
   return { slug, name, kind, verified };
 }
 
-function dmtDescriptor(slug) {
-  const collection = { slug, name: slug.toUpperCase(), kind: 'dmt', verified: 'onchain' };
-  if (slug === GIBNAT_TICKER) {
-    collection.name = 'GibNat';
-    collection.image = { type: 'image', preview: `${GIBNAT_ASSETS}/icon.jpg` };
-  }
-  return collection;
-}
+// Per-trait rarity labels ("Head Rarity") repeat what the rank says; the item shows its traits and its rank.
+const shownAttr = (a) => !/\sRarity$/i.test(a.name);
 
 async function optional(load) {
   try {
@@ -82,7 +75,7 @@ async function optional(load) {
  *   config?: {curated?: Array<{slug: string, name: string, parents?: string[], ids?: string[], image?: string}>},
  *   cacheDir?: string}} options
  */
-export function createCollections({ chain, net = 'main', cacheDir, http = createHttp({ cacheDir }), config = {} } = {}) {
+export function createCollections({ chain, net = 'main', cacheDir, http = createHttp({ cacheDir }), config = {}, external = null } = {}) {
   if (!chain) throw new TypeError('Collections require chain data');
   if (!Object.hasOwn(TAP_ENDPOINTS, net)) throw new TypeError('Invalid Bitcoin network');
   const { reader, renderer, inscriber } = TAP_ENDPOINTS[net];
@@ -95,6 +88,24 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
       preview: `${ord}/preview/${id}`,
       content: `${ord}/content/${id}`,
       ...(contentType ? { contentType } : {}),
+    };
+  }
+
+  // A collection published outside qord (see external.js): name and icon from its source.
+  function dmtDescriptor(slug) {
+    const collection = { slug, name: slug.toUpperCase(), kind: 'dmt', verified: 'onchain' };
+    const source = external?.source(slug);
+    if (source?.kind === 'dmt') {
+      collection.name = source.name;
+      if (source.icon) collection.image = { type: 'image', preview: source.icon };
+    }
+    return collection;
+  }
+
+  function externalInfo(source) {
+    return {
+      slug: source.slug, name: source.name, kind: source.kind, verified: source.kind === 'dmt' ? 'onchain' : 'curated',
+      image: source.icon ? { type: 'image', preview: source.icon } : null,
     };
   }
 
@@ -177,13 +188,12 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
     }
 
     const attrs = [{ name: 'block', value: block }];
-    const gibnat = mint.tick === GIBNAT_TICKER ? lookupGibnat(inscription.id) : null;
-    if (gibnat) {
-      for (const [name, value] of Object.entries(gibnat.traits)) attrs.push({ name, value });
-      attrs.push({ name: 'Rarity', value: gibnat.rarity }, { name: 'Traits', value: gibnat.traitCount });
+    const ext = external?.lookup(inscription.id);
+    if (ext && ext.source.kind === 'dmt' && ext.source.ticker === mint.tick) {
+      attrs.push(...ext.attrs.filter(shownAttr));
       return {
-        name: `GibNat #${gibnat.n}`, collection, attrs,
-        art: { type: 'image', preview: `${GIBNAT_ASSETS}/images/${inscription.id}.webp`, fallback: art.preview },
+        ...(ext.name ? { name: ext.name } : {}), collection, attrs, rank: ext.rank, of: ext.count,
+        art: ext.image ? { type: 'image', preview: ext.image, fallback: art.preview } : art,
       };
     }
 
@@ -238,6 +248,13 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
       entry.ids?.includes(id) || inscription.parents.some((parent) => entry.parents?.includes(parent)),
     );
     if (curated) return { collection: descriptor(curatedInfo(curated)), attrs: [], art };
+    const ext = external?.lookup(id);
+    if (ext && ext.source.kind === 'ordinals') {
+      const info = externalInfo(ext.source);
+      if (!catalog.has(info.slug)) catalog.set(info.slug, { ...info, image: info.image ?? art });
+      return { ...(ext.name ? { name: ext.name } : {}), collection: descriptor(info), attrs: ext.attrs.filter(shownAttr),
+        rank: ext.rank, of: ext.count, art };
+    }
 
     const dmt = await classifyDmt(inscription, art);
     if (dmt) return dmt;
@@ -254,6 +271,8 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
   async function info(slug) {
     const curated = curatedEntries().find((entry) => entry.slug === slug);
     if (curated) return curatedInfo(curated);
+    const source = external?.source(slug);
+    if (source?.kind === 'ordinals') return catalog.get(slug) ?? externalInfo(source);
     const known = catalog.get(slug);
     if (known) return known;
     if (!isTicker(slug)) return null;
@@ -268,6 +287,7 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
 
   async function known(kind) {
     const rows = new Map(catalog);
+    for (const source of external?.sources() ?? []) if (source.kind === 'ordinals' && !rows.has(source.slug)) rows.set(source.slug, externalInfo(source));
     for (const entry of curatedEntries()) rows.set(entry.slug, curatedInfo(entry));
     return [...rows.values()].filter((entry) => kind == null || entry.kind === kind);
   }

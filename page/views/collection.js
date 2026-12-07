@@ -13,9 +13,9 @@ const sorts = [['price', 'Price: low to high'], ['recent', 'Recently listed'], [
 
 export function render(root, r) {
   const slug = r.slug;
-  const isGibnat = slug === 'dmt-gibnat';
-  const sortOptions = isGibnat ? [...sorts, ['rarity', 'Rarest first']] : sorts;
-  let sort = prefs.sort === 'rarity' && !isGibnat ? 'price' : prefs.sort;
+  // "Rarest first" when the collection publishes traits (its items carry a rarity rank).
+  const sortOptions = () => data?.ranked ? [...sorts, ['rarity', 'Rarest first']] : sorts;
+  let sort = prefs.sort;
   let tab = r.q.tab || 'items';
   let stopped = false;
   const f = { min: null, max: null, attrs: {} };
@@ -117,7 +117,7 @@ export function render(root, r) {
       h('label.onl', sw(prefs.online, (v) => { prefs.online = v; load(); }, 'Online sellers only'), h('span', 'Online sellers'),
         tip('A seller’s app must be running to sell. Offline listings can’t be bought right now.')),
       h('div.selectwrap', h('select', { 'aria-label': 'Sort', onchange: (e) => { sort = prefs.sort = e.target.value; load(); } },
-        sortOptions.map(([v, l]) => h('option', { value: v, selected: sort === v }, l))), icon('chevron', 'xs')),
+        sortOptions().map(([v, l]) => h('option', { value: v, selected: sort === v }, l))), icon('chevron', 'xs')),
       seg([['grid', icon('grid', 's')], ['list', icon('list', 's')]], prefs.view, (v) => { prefs.view = v; paintToolbar(); paintGrid(); }, 'icons'),
     );
   }

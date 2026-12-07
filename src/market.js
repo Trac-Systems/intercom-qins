@@ -14,6 +14,7 @@ import { sealer } from './seal.js';
 import { TradeLink, SellerDesk, BuyerDesk, tradeChannel } from './trades.js';
 import { addressScript, buyerInputWeight, feeFor, DUST, MAX_RESERVE, networkOf, scriptType, outputWeight } from './tradetx.js';
 import { readJson, writeJson } from './files.js';
+import { MAX_SOURCES } from './collections/external.js';
 
 export const DEFAULT_CONFIG = Object.freeze({
   t: 'config', v: 1, seq: 0, feeBps: 150,
@@ -32,7 +33,8 @@ const int = (v, min = 0, max = 21e14) => Number.isSafeInteger(v) && v >= min && 
 export function validConfig(c) {
   return c && c.t === 'config' && c.v === 1 && int(c.seq, 0, 1e12) && int(c.feeBps, 0, 1000) && c.feeAddress &&
     typeof c.feeAddress.main === 'string' && typeof c.feeAddress.test === 'string' && Array.isArray(c.curated) && c.curated.length <= 5000 &&
-    Array.isArray(c.relays ?? []) && (c.relays ?? []).every(k => /^[a-f0-9]{64}$/.test(k)) && validXpubs(c.feeXpub);
+    Array.isArray(c.relays ?? []) && (c.relays ?? []).every(k => /^[a-f0-9]{64}$/.test(k)) && validXpubs(c.feeXpub) &&
+    (c.collectionSources === undefined || (Array.isArray(c.collectionSources) && c.collectionSources.length <= MAX_SOURCES));
 }
 
 function validXpubs(x) {
@@ -671,7 +673,7 @@ export class Market extends EventEmitter {
       if (row.items.length) {
         const c = await this.collections.classify(row.items[0]).catch(() => null);
         const meta = await this.chain.inscription(row.items[0]).catch(() => null);
-        item = { id: row.items[0], number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [],
+        item = { id: row.items[0], number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), ...(c?.rank ? { rank: c.rank, of: c.of } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [],
           outpoint: row.coin ? `${row.coin.txid}:${row.coin.vout}` : null, value: row.coin?.value ?? null, count: row.items.length };
       }
       const holding = { vaultId: v.vaultId, address: v.address, item, outpoint: item?.outpoint ?? null, value: row.coin?.value ?? null,

@@ -2,7 +2,6 @@
 // on their own: buys need the person's TAP Wallet signature on the page, moves need the person's approval there.
 import { randomBytes } from 'node:crypto';
 import { OTHER } from './book.js';
-import { GIBNAT_TICKER } from './collections/gibnat.js';
 
 const err = (code, message) => Object.assign(new Error(message), { code });
 const str = { type: 'string' };
@@ -46,11 +45,8 @@ export function toolsFor(caller) {
 }
 
 const WINDOWS = { '24h': 24 * 3600_000, '7d': 7 * 24 * 3600_000, '30d': 30 * 24 * 3600_000 };
-const GIBNAT_RARITIES = ['Common', 'Uncommon', 'Rare', 'Mythic'];
-
-function rarityRank(listing) {
-  return GIBNAT_RARITIES.indexOf(listing.item?.attrs?.find(a => a.name === 'Rarity')?.value);
-}
+// Rank 1 is the rarest item of a collection (from its published traits); items without a rank sort last.
+const rarityRank = (listing) => listing.item?.rank ?? Infinity;
 
 async function collectionRows(market, { kind = 'ordinals', sort = 'volume', window = '7d', q, limit = 50, cursor } = {}) {
   const groups = new Map();
@@ -97,23 +93,25 @@ async function collectionView(market, { slug, sort = 'price', min, max, attrs, o
     price: byPrice,
     recent: (a, b) => b.ts - a.ts,
     number: (a, b) => (a.item?.number ?? 1e12) - (b.item?.number ?? 1e12),
-    rarity: slug === GIBNAT_TICKER ? (a, b) => rarityRank(b) - rarityRank(a) || byPrice(a, b) : byPrice,
+    rarity: (a, b) => rarityRank(a) - rarityRank(b) || byPrice(a, b),
   }[sort] ?? byPrice;
   ls.sort(key);
   const all = await collectionRows(market, { kind: ls[0]?.item?.collection?.kind ?? (slug?.startsWith('dmt-') ? 'dmt' : 'ordinals'), limit: 10_000 });
   const info = all.rows.find(r => r.slug === slug) ?? (await market.collections.info?.(slug).catch(() => null)) ?? { slug, name: slug };
   const start = Number(cursor ?? 0) || 0;
-  return { collection: info, listings: ls.slice(start, start + Math.min(limit, 200)).map(l => market.listingView(l)),
+  return { collection: info, ranked: ls.some(l => l.item?.rank), listings: ls.slice(start, start + Math.min(limit, 200)).map(l => market.listingView(l)),
     attrs: [...attrCounts].map(([name, m]) => ({ name, values: [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count) })),
     nextCursor: start + limit < ls.length ? String(start + limit) : null };
 }
 
 const described = new Map();
+/** Collection metadata changed: item descriptions are built again on next use. */
+export function forgetDescriptions() { described.clear(); }
 async function describeItem(market, id) {
   if (described.has(id)) return described.get(id);
   const c = await market.collections.classify(id).catch(() => null);
   const meta = await market.chain.inscription(id).catch(() => null);
-  const item = { id, number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [] };
+  const item = { id, number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), ...(c?.rank ? { rank: c.rank, of: c.of } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [] };
   if (described.size > 2000) described.clear();
   described.set(id, item);
   return item;
@@ -143,7 +141,7 @@ export async function callTool(market, caller, name, args = {}) {
       const c = await market.collections.classify(args.id).catch(() => null);
       const meta = await market.chain.inscription(args.id).catch(() => null);
       if (!meta) throw err('not_found', 'unknown item');
-      return { item: { id: args.id, number: meta.number, ...(c?.name ? { name: c.name } : {}), art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [], outpoint: meta.outpoint ?? null, value: null }, listing: null, history: [] };
+      return { item: { id: args.id, number: meta.number, ...(c?.name ? { name: c.name } : {}), ...(c?.rank ? { rank: c.rank, of: c.of } : {}), art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [], outpoint: meta.outpoint ?? null, value: null }, listing: null, history: [] };
     }
     case 'search': {
       const q = String(args.q ?? '').trim();

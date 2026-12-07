@@ -7,7 +7,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rmSync } from 'node:fs';
 import { writePrivate } from './files.js';
-import { GIBNAT_ASSETS } from './collections/gibnat.js';
+import { SOURCE_HOSTS } from './collections/external.js';
 import { callTool, errorResult, toolsFor } from './tools.js';
 
 const ticketsFor = 60_000;
@@ -69,7 +69,7 @@ export async function serve(market, { port = 7433, dataDir, stop, hubOrigin = pr
   const safeOrigin = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/u.exec(hubOrigin ?? '');
   const embedder = safeOrigin && Number(safeOrigin[1]) <= 65535 ? safeOrigin[0] : '';
   const art = ART_HOSTS.join(' ');
-  const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: " + art + ` ${GIBNAT_ASSETS}/; ` +
+  const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: " + art + ' ' + SOURCE_HOSTS.map(h => 'https://' + h).join(' ') + '; ' +
     'frame-src ' + art + "; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors " + (embedder ? "'self' " + embedder : "'none'");
   const tokens = { owner: bytes(), agent: bytes(), stop: bytes() };
   const hashes = new Map(Object.entries(tokens).map(([k, t]) => [k, digest(t)]));
