@@ -633,9 +633,11 @@ export class Market extends EventEmitter {
 
   status() {
     const rows = this.vaults.rows();
+    const peers = this.transport.peerCount(), rs = this.transport.relayStats?.() ?? null;
+    const relayed = Number.isSafeInteger(rs?.relay_connections) ? rs.relay_connections : 0;
     return {
-      running: true, net: this.net, identity: this.self, peers: this.transport.peerCount(),
-      relay: this.transport.relayStats?.() ?? null,
+      running: true, net: this.net, identity: this.self, peers,
+      relay: { direct: Math.max(0, peers - relayed), relayed },
       selling: { online: this.transport.peerCount() > 0, listed: rows.filter(r => r.state === 'listed').length,
         busy: this.seller.busyIds().length, queue: this.seller.queueLength() },
       grinder: { threads: this.grinder.threads, rate: Math.round(this.grinder.rate) },

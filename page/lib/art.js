@@ -1,4 +1,5 @@
-// Item/collection art. Real: sandboxed iframe (no scripts, no same-origin) of the preview URL.
+// Item/collection art. Real: sandboxed iframe of the preview URL: scripts allowed (ord previews need them), but no
+// same-origin, no top navigation, no popups, no forms.
 // Mock: preview "mock:<style>:<seed>" → deterministic inline SVG, no network.
 import { h, s } from './dom.js';
 
@@ -140,6 +141,6 @@ export function art(a, { cls = '', title = '' } = {}) {
   const box = h('div.art' + (cls ? '.' + cls : ''));
   if (!a || !a.preview) { box.classList.add('none'); return box; }
   if (a.preview.startsWith('mock:')) { box.append(mockSvg(a.preview)); return box; }
-  box.append(h('iframe', { src: a.preview, sandbox: '', loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' }));
+  box.append(h('iframe', { src: a.preview, sandbox: 'allow-scripts', loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' }));
   return box;
 }
