@@ -105,7 +105,7 @@ mints of its ticker (TAP reader mint holder and matching deployment, as for ever
 groups the listed inscription ids into one collection. Items get the published name, traits (per-trait rarity labels
 hidden), image (renderer or inscription as fallback) and a rarity rank from the traits: statistical rarity, the
 sum of items / items with that value over the item's traits (per-trait rarity labels and trait counts excluded); rank
-1 = rarest, equal scores share a rank, a collection without traits has no rank. HTML or SVG art that reads sats
+1 = rarest, equal scores (compared as exact fractions) share a rank, a collection without traits has no rank. HTML or SVG art that reads sats
 (`/r/sat/`) previews from an ord with a sat index (UniSat's), as in TAP Wallet.
 
 ## Trade (sealed messages on `qord/v1/t/<recipient>`)

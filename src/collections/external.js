@@ -68,21 +68,29 @@ export function parseItems(json) {
     const key = a.name + '\u0000' + a.value; counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   if (!counts.size) return { items, count: items.size };
-  const scored = [...items.values()].map(item => [item, rarityScore(item.attrs, counts, items.size)]);
-  scored.sort((a, b) => b[1] - a[1]);
-  let rank = 0, prev = Infinity;
+  // Exact fractions: floating point made a few different scores look equal (or equal ones different).
+  const scored = [...items.values()].map(item => [item, rarityScore(item.attrs, counts)]);
+  const cmp = (a, b) => { const d = b.num * a.den - a.num * b.den; return d > 0n ? 1 : d < 0n ? -1 : 0; };
+  scored.sort((a, b) => cmp(a[1], b[1]));
+  let rank = 0;
   scored.forEach(([item, score], i) => {
-    if (!(Math.abs(prev - score) <= 1e-9 * Math.max(1, Math.abs(score)))) { rank = i + 1; prev = score; }
+    if (i === 0 || cmp(scored[i - 1][1], score) !== 0) rank = i + 1;
     item.rank = rank;
   });
   return { items, count: items.size };
 }
 
-/** One item's rarity score; terms are added smallest first so equal trait sets give the exact same sum. */
-export function rarityScore(attrs, counts, size) {
-  const terms = [];
-  for (const a of attrs) if (!derived(a.name)) terms.push(size / counts.get(a.name + '\u0000' + a.value));
-  return terms.sort((x, y) => x - y).reduce((sum, t) => sum + t, 0);
+const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+
+/** One item's rarity score without the constant factor (items): the sum of 1 / count over its traits, as {num, den}. */
+export function rarityScore(attrs, counts) {
+  let num = 0n, den = 1n;
+  for (const a of attrs) if (!derived(a.name)) {
+    const c = BigInt(counts.get(a.name + '\u0000' + a.value));
+    num = num * c + den; den *= c;
+    const g = gcd(num, den); num /= g; den /= g;
+  }
+  return { num, den };
 }
 
 /**

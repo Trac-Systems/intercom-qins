@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createExternal, parseItems, validSource, allowedUrl, DEFAULT_SOURCES } from '../src/collections/external.js';
+import { createExternal, parseItems, validSource, allowedUrl, DEFAULT_SOURCES, rarityScore } from '../src/collections/external.js';
 
 const id = (n) => n.toString(16).padStart(64, '0') + 'i0';
 const meta = (n, traits, extra = {}) => ({ id: id(n), meta: { name: `Thing #${n}`, attributes: Object.entries(traits).map(([trait_type, value]) => ({ trait_type, value })), ...extra } });
@@ -41,6 +41,15 @@ test('equal rarity shares a rank; trait order does not matter; a collection with
   // Runestone-like: no traits at all.
   const plain = parseItems([meta(1, {}), meta(2, {})]).items;
   assert.ok([...plain.values()].every(i => i.rank === undefined));
+});
+
+test('rarity scores are exact fractions: 1/10 + 1/5 equals 1/20 + 1/4 (floating point says otherwise)', () => {
+  const counts = new Map([['a\u0000x', 10], ['b\u0000y', 5], ['c\u0000z', 20], ['d\u0000w', 4]]);
+  const one = rarityScore([{ name: 'a', value: 'x' }, { name: 'b', value: 'y' }], counts);
+  const two = rarityScore([{ name: 'c', value: 'z' }, { name: 'd', value: 'w' }], counts);
+  assert.notEqual(0.1 + 0.2, 0.05 + 0.25);
+  assert.deepEqual(one, { num: 3n, den: 10n });
+  assert.deepEqual(two, { num: 3n, den: 10n });
 });
 
 test('sources: only https on github.io or raw.githubusercontent.com, valid slugs and kinds', () => {
