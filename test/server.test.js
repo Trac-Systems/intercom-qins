@@ -13,7 +13,7 @@ function fakeMarket() {
   const m = new EventEmitter();
   Object.assign(m, { log: () => {}, version: '0.1.0', approvals: new Map(), watchesList: [],
     status: () => ({ running: true, net: 'test', peers: 0 }),
-    vaults: { create: () => ({ vaultId: 'v1', address: 'tb1qexample' }), row: () => ({}) }, changed: () => {} });
+    vaults: { create: () => ({ vaultId: 'v1', address: 'tb1qexample' }), row: () => ({}), rows: () => [] }, changed: () => {} });
   return m;
 }
 

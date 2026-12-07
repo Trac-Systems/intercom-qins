@@ -37,6 +37,7 @@ For `dmt-gibnat`, `sort:"rarity"` orders listings Mythic, Rare, Uncommon, Common
 | Tool | Args | Data |
 |---|---|---|
 | `move_in_address` | – | `{vaultId, address}`: a fresh sale vault; send exactly one item there. |
+| `release_address` | `vaultId` | `{released:true}`: nothing was sent to that move-in address (send failed or declined); the next `move_in_address` may reuse it after checking it is still empty |
 | `list` | `{vaultId, price, payout?, confirm?:true}` | `{listing}`. Refused below 50% of the floor unless `confirm`. `payout` must be a fresh address (never paid, not used by another listing); the page takes a fresh TAP Wallet BTC vault address (`getVaultReceiveAddress({kind:"btc"})`); without it the app makes a new BTC vault of its own. On a sale the payout gets the price plus the item coin's sats beyond the item's own (its fee reserve). |
 | `reprice` | `{listingId, price, confirm?:true}` | `{listing}` |
 | `delist` | `{listingId}` | `{}` |

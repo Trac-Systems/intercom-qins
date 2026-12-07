@@ -54,6 +54,7 @@ const scenarios = [
     const bb = await b.boundingBox();
     await p.mouse.move(bb.x + bb.width * 0.6, bb.y + bb.height / 2);
   }],
+  ['dmtitem', '?mock=1&connected=1#/c/dmt-rings', async (p) => { await p.waitForSelector('.icard'); await p.click('.icard >> nth=1'); await p.waitForSelector('.itemview'); await wait(300); }],
   ['item', '?mock=1&connected=1#/c/ember-owls', async (p) => { await p.waitForSelector('.icard'); await p.click('.icard >> nth=1'); await p.waitForSelector('.itemview'); await wait(300); }],
   ['cart', '?mock=1&connected=1#/c/lattice-lynx', async (p) => {
     await p.waitForSelector('.icard');

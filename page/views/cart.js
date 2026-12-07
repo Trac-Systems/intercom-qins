@@ -2,7 +2,7 @@
 import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, spinner, empty, presence } from '../lib/ui.js';
-import { itemName } from '../lib/fmt.js';
+import { itemName, say } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { get, on, setCart } from '../lib/store.js';
 import * as wallet from '../wallet.js';
@@ -48,7 +48,7 @@ export function openCart(opts = {}) {
       btn.disabled = !q.coinsOk;
       mount(btn, `Buy ${cart.length} for `, price(q.total));
       btn.dataset.split = q.needsSplit ? '1' : '';
-    } catch (e) { mount(sum, h('p.err', e.message)); }
+    } catch (e) { mount(sum, h('p.err', say(e))); }
   }
 
   btn.onclick = async () => {
@@ -73,7 +73,7 @@ export function openCart(opts = {}) {
         for (const l of cart) {
           // one fresh vault per item
           try { trades.push((await tool('buy', { listingId: l.id, payer: wallet.payer(), to: await dest.resolve(), change: (await wallet.receiveAddress('btc'))?.address })).trade); }
-          catch (e) { toast(`${itemName(l.item)}: ${e.message}`, 'bad'); }
+          catch (e) { toast(`${itemName(l.item)}: ${say(e)}`, 'bad'); }
         }
       }
       setCart([]);
@@ -82,7 +82,7 @@ export function openCart(opts = {}) {
       t.track(trades);
       t.openTrades();
     } catch (e) {
-      toast(e.message, 'bad');
+      toast(say(e), 'bad');
       btn.disabled = false; mount(btn, 'Try again');
     }
   };

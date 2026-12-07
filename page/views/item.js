@@ -2,7 +2,7 @@
 import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, presence, overlay, copy, empty, tip, spinner } from '../lib/ui.js';
-import { itemName, ago, short, btc } from '../lib/fmt.js';
+import { itemName, ago, short, btc, say } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { get, inCart, toggleCart, on } from '../lib/store.js';
 
@@ -24,7 +24,9 @@ function content(res, close) {
   paintBuy();
   const off = on(['cart'], paintBuy);
 
-  const attrs = item.attrs?.length ? h('div.attrs', item.attrs.map((a) => h('div.attr', h('small', a.name), h('b', a.value)))) : null;
+  // Long values (an inscription id as a DMT element) are shortened like the ids under Details; the full value is in the tooltip.
+  const attrValue = (v) => { const s = String(v); return s.length > 18 ? h('b.mono', { title: s }, short(s, 8, 6)) : h('b', { title: s }, s); };
+  const attrs = item.attrs?.length ? h('div.attrs', item.attrs.map((a) => h('div.attr', h('small', a.name), attrValue(a.value)))) : null;
   const rows = [
     ['Inscription', h('span.r', h('span.mono', short(item.id, 8, 6)), h('button.ib.xs', { type: 'button', onclick: () => copy(item.id), 'aria-label': 'Copy id' }, icon('copy', 's')))],
     item.number != null ? ['Number', h('span.r', '#' + Number(item.number).toLocaleString('en-US'))] : null,
@@ -58,14 +60,14 @@ export async function openItem(id) {
     const prevClose = m.close;
     m.root.addEventListener('transitionend', () => {}, { once: true });
     void prevClose;
-  } catch (e) { m.setBody(empty(e.message)); }
+  } catch (e) { m.setBody(empty(say(e))); }
 }
 
 export function render(root, r) {
   const wrap = h('section.page.narrow.itempage', h('div.center.pad', spinner()));
   root.append(wrap);
   let off;
-  tool('item', { id: r.id }).then((res) => { const c = content(res, null); off = c.off; mount(wrap, c.el); }).catch((e) => mount(wrap, empty(e.message)));
+  tool('item', { id: r.id }).then((res) => { const c = content(res, null); off = c.off; mount(wrap, c.el); }).catch((e) => mount(wrap, empty(say(e))));
   return () => off?.();
 }
 

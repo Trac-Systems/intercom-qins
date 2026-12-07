@@ -79,3 +79,38 @@ export function parseAmount(str, unit) {
   if (f.length > 8) return null;
   return Number(i || '0') * SATS + Number((f + '00000000').slice(0, 8));
 }
+
+// TAP Wallet and app errors in plain words. TAP Wallet answers with codes such as VAULT_NO_FEE_COIN.
+const SAY = {
+  VAULT_NO_FEE_COIN: 'TAP Wallet has no BTC in the vault to pay the network fee. Add a little BTC to your vault (Vault › Move to Vault) and try again.',
+  VAULT_INSUFFICIENT_BALANCE: 'Not enough BTC in your TAP Wallet to pay the network fee.',
+  VAULT_INSUFFICIENT_FEE_RESERVE: 'Not enough BTC in the vault to pay the network fee.',
+  VAULT_WALLET_LOCKED: 'Unlock TAP Wallet first.',
+  VAULT_JOB_BUSY: 'TAP Wallet is still signing another vault move. Try again when it finishes.',
+  VAULT_SEARCHER_UNAVAILABLE: 'This computer can’t sign vault moves.',
+  NO_WEBGPU: 'This computer can’t sign vault moves.',
+  VAULT_CONFIRMATION_REQUIRED: 'Wait until the last move confirms, then try again.',
+  VAULT_ALREADY_SPENT: 'This item already left that vault.',
+  VAULT_NOT_FOUND: 'TAP Wallet can’t find that vault any more.',
+  VAULT_SEND_MULTIPLE_COINS: 'That vault holds more than one coin. Use Combine in TAP Wallet first.',
+  VAULT_SEND_MIXED_ASSETS: 'That vault also holds tokens, so it can’t be sent from here.',
+  VAULT_SEND_LOCKED_TAP: 'Some tokens in that vault are locked. Try again later.',
+  VAULT_BROADCAST_REJECTED: 'The Bitcoin network refused the transaction. Nothing was sent.',
+  VAULT_BROADCAST_UNCERTAIN: 'Sent, but the network hasn’t confirmed it yet. Check again in a few minutes.',
+  VAULT_SEARCH_FAILED: 'Signing stopped. Try again.',
+  VAULT_FEE_COIN_SPENT: 'Fees changed while you were reviewing. Try again.',
+  VAULT_UNEXPECTED_INSCRIPTION: 'Something unexpected arrived in that vault, so TAP Wallet didn’t send it.',
+  VAULT_TAP_BALANCE_MISMATCH: 'New tokens arrived in that vault. Try again.',
+  VAULT_APPROVAL_REQUIRED: 'Not approved in TAP Wallet.',
+  VAULT_DUST_OUTPUT: 'That amount is too small to send.',
+};
+
+/** A message people can read, for any error from TAP Wallet or the app. */
+export function say(e, fallback = 'Something went wrong. Try again.') {
+  if (e?.code === 4001 || /user rejected|rejected by user|declined/i.test(e?.message ?? '')) return 'You declined in TAP Wallet.';
+  const text = String(e?.message ?? e ?? '');
+  const code = [e?.code, ...(text.match(/\b(?:VAULT_[A-Z0-9_]+|NO_WEBGPU)\b/g) ?? [])].find((c) => typeof c === 'string' && SAY[c]);
+  if (code) return SAY[code];
+  if (!text || /^[A-Z][A-Z0-9_]{3,}$/.test(text)) return fallback;
+  return text;
+}

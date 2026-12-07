@@ -44,7 +44,8 @@ function makeItem(def, i) {
     const block = 800_000 + Math.floor(rnd() * 72_000);
     number = 60_000_000 + Math.floor(rnd() * 40_000_000);
     const el = pick(ELEMENTS);
-    attrs = [{ name: 'Element', value: el }, { name: 'Block', value: block >= 860_000 ? '860k+' : block >= 840_000 ? '840k–860k' : '800k–840k' }];
+    // Like the app: block, element (often an inscription id), pattern, field.
+    attrs = [{ name: 'block', value: block }, { name: 'element', value: def.slug === 'dmt-rings' ? hex(64) + 'i0' : el }, { name: 'pattern', value: hex(2) }, { name: 'field', value: 11 }];
     preview = `mock:${def.style}:${block}`;
     return { id, number, art: { type: 'dmt', preview }, collection: { slug: def.slug, name: def.name }, attrs, outpoint: hex(64) + ':0', value: 546, block };
   }

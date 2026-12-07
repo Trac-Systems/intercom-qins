@@ -2,7 +2,7 @@
 import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, seg, empty, skeletonRows } from '../lib/ui.js';
-import { ago, itemName, short } from '../lib/fmt.js';
+import { ago, itemName, short, say } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { onAreas } from '../app.js';
 
@@ -27,7 +27,7 @@ export function activityTable(slug) {
         h('span.a-tx', a.txid ? h('span.mono.dim', { tip: a.txid }, short(a.txid, 6, 4)) : h('span.dim', '–')),
         h('span.a-ago.dim', ago(a.ts)),
       )));
-    } catch (e) { mount(body, empty(e.message)); }
+    } catch (e) { mount(body, empty(say(e))); }
   }
   paintFilt(); load();
   const off = onAreas(['book'], load);

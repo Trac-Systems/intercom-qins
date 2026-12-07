@@ -2,7 +2,7 @@
 import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, tip, spinner, copyField, confirmBox, seg, empty, presence } from '../lib/ui.js';
-import { itemName, btc, sats, parseAmount, short, SATS } from '../lib/fmt.js';
+import { itemName, btc, sats, parseAmount, short, SATS, say } from '../lib/fmt.js';
 import { tool, openInTab } from '../api.js';
 import { onAreas } from '../app.js';
 import { get, on } from '../lib/store.js';
@@ -44,7 +44,7 @@ export function render(root) {
     }
     if (!w.connected) {
       mount(secWallet, head('In my TAP Wallet vaults'), h('div.card.pad.cta', h('span', 'Connect TAP Wallet to see your vaults.'),
-        h('button.btn.pri.sm', { type: 'button', onclick: async () => { try { await wallet.connect(); } catch (e) { toast(e.message, 'bad'); } } }, icon('wallet', 's'), 'Connect')), h('div.mt', anyAddr));
+        h('button.btn.pri.sm', { type: 'button', onclick: async () => { try { await wallet.connect(); } catch (e) { toast(say(e), 'bad'); } } }, icon('wallet', 's'), 'Connect')), h('div.mt', anyAddr));
       return;
     }
     if (!wallet.canVaults()) {
@@ -63,18 +63,19 @@ export function render(root) {
           [h('button.btn.pri.xs', { type: 'button', disabled: !v.confirmed || !wallet.canVaultSend(), onclick: (e) => moveIn(v, item, e.currentTarget), tip: 'Sends it from your TAP Wallet vault to a sale vault of this app. TAP Wallet asks you to approve.' }, icon('in', 's'), 'Move in')]);
       }));
       mount(secWallet, head('In my TAP Wallet vaults', vs.length, null, anyAddr), cards.length ? h('div.mgrid', cards) : empty('No collectibles in your vaults.'));
-    } catch (e) { mount(secWallet, head('In my TAP Wallet vaults'), h('p.err', e.message)); }
+    } catch (e) { mount(secWallet, head('In my TAP Wallet vaults'), h('p.err', say(e))); }
   }
 
   async function moveIn(v, item, btn) {
     btn.disabled = true; mount(btn, spinner(), 'Approve in TAP Wallet');
     try {
-      const { address } = await tool('move_in_address');
-      await wallet.vaultSend(v.vaultId, address);
+      const target = await tool('move_in_address');
+      try { await wallet.vaultSend(v.vaultId, target.address); }
+      catch (e) { tool('release_address', { vaultId: target.vaultId }).catch(() => {}); throw e; }
       toast(`${itemName(item)} is on its way`);
       loadWallet(); loadMine();
     } catch (e) {
-      toast(e?.message || 'Not sent', 'bad');
+      toast(say(e, 'Not sent'), 'bad');
       btn.disabled = false; mount(btn, icon('in', 's'), 'Move in');
     }
   }
@@ -107,12 +108,12 @@ export function render(root) {
           [h('button.btn.sec.xs', { type: 'button', disabled: x.state === 'trading', onclick: () => listDialog(x, x.listing) }, 'Change price'),
             h('button.btn.sec.xs', { type: 'button', disabled: x.state === 'trading', onclick: () => delist(x) }, 'Delist'),
             h('button.btn.ghost.xs', { type: 'button', disabled: x.state === 'trading', onclick: () => moveOutDialog(x) }, 'Move out')]))) : empty('No listings.'));
-    } catch (e) { mount(secReady, h('p.err', e.message)); }
+    } catch (e) { mount(secReady, h('p.err', say(e))); }
   }
 
   async function delist(x) {
     if (!(await confirmBox({ title: 'Delist?', text: `${itemName(x.item)} stays in the market, ready to list again.`, ok: 'Delist' }))) return;
-    try { await tool('delist', { listingId: x.listing.id }); toast('Delisted'); loadMine(); } catch (e) { toast(e.message, 'bad'); }
+    try { await tool('delist', { listingId: x.listing.id }); toast('Delisted'); loadMine(); } catch (e) { toast(say(e), 'bad'); }
   }
 
   // ---------- list / reprice ----------
@@ -193,7 +194,7 @@ export function render(root) {
         toast(listing ? 'Price updated' : 'Listed');
         m.close(); loadMine();
       } catch (e) {
-        toast(e.message, 'bad');
+        toast(say(e), 'bad');
         btn.disabled = false; mount(btn, listing ? 'Update price' : 'List for sale');
       }
     };
@@ -224,7 +225,7 @@ export function render(root) {
       if (!target?.address) return toast('Enter an address', 'bad');
       btn.disabled = true; mount(btn, spinner(), 'Starting');
       try { await tool('move_out', { vaultId: x.vaultId, to: target.address }); toast('Moving out'); m.close(); loadMine(); }
-      catch (e) { toast(e.message, 'bad'); btn.disabled = false; mount(btn, 'Move out'); }
+      catch (e) { toast(say(e), 'bad'); btn.disabled = false; mount(btn, 'Move out'); }
     };
   }
 
@@ -237,7 +238,7 @@ export function render(root) {
         h('p.lead', 'Send exactly one item to this address.', tip('Each item gets its own quantum-safe sale vault. Send one inscription only; anything else sent here is kept apart.')),
         copyField(address, 'Move-in address'),
         h('p.dim.small.mt', 'It shows under Ready to sell after one confirmation.'));
-    } catch (e) { mount(body, h('p.err', e.message)); }
+    } catch (e) { mount(body, h('p.err', say(e))); }
     void m;
   }
 
@@ -254,7 +255,7 @@ export function render(root) {
     } catch { mount(secApprove); }
   }
   async function decide(a, reject) {
-    try { await tool('approve', { id: a.id, reject: reject || undefined }); toast(reject ? 'Rejected' : 'Approved'); loadApprovals(); loadMine(); } catch (e) { toast(e.message, 'bad'); }
+    try { await tool('approve', { id: a.id, reject: reject || undefined }); toast(reject ? 'Rejected' : 'Approved'); loadApprovals(); loadMine(); } catch (e) { toast(say(e), 'bad'); }
   }
 
   root.append(h('section.page.me', h('div.page-head', h('h1', 'My items')), secApprove, secWallet, secArriving, secReady, secListed));

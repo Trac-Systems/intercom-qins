@@ -2,7 +2,7 @@
 import { h, s, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, presence, seg, sw, tip, toast, empty, skeletonRows, overlay } from '../lib/ui.js';
-import { btc, compact, pct, itemName, num, parseAmount, ago, sats, SATS } from '../lib/fmt.js';
+import { btc, compact, pct, itemName, num, parseAmount, ago, sats, SATS, say } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { onAreas } from '../app.js';
 import { get, on, inCart, toggleCart, setCart } from '../lib/store.js';
@@ -76,7 +76,7 @@ export function render(root, r) {
       paintHeader(res.collection);
       if (tab === 'items') { paintRail(); paintToolbar(); paintSweep(); paintGrid(); }
     } catch (e) {
-      mount(header, h('div', h('h1', 'Collection'), h('p.err', e.message)));
+      mount(header, h('div', h('h1', 'Collection'), h('p.err', say(e))));
     }
   }
 
@@ -343,7 +343,7 @@ function openWatch(c) {
       h('button.btn.pri', { type: 'button', onclick: async () => {
         const below = parseAmount(inp.value || inp.placeholder, 'btc');
         if (!below) return toast('Enter a price', 'bad');
-        try { await tool('watch', { slug: c.slug, below }); toast('Alert set'); m.close(); } catch (e) { toast(e.message, 'bad'); }
+        try { await tool('watch', { slug: c.slug, below }); toast('Alert set'); m.close(); } catch (e) { toast(say(e), 'bad'); }
       } }, 'Set alert')],
   });
   setTimeout(() => inp.focus(), 30);

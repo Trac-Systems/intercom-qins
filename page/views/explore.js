@@ -2,7 +2,7 @@
 import { h, s, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, seg, tip, skeletonRows, empty } from '../lib/ui.js';
-import { btc, pct, compact, ago, itemName, sats } from '../lib/fmt.js';
+import { btc, pct, compact, ago, itemName, sats, say } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { onAreas, go } from '../app.js';
 
@@ -77,7 +77,7 @@ export function render(root, r) {
         mount(strip, ...rows.slice(0, 10).map((c) => h('a.tile', { href: `#/c/${encodeURIComponent(c.slug)}` }, art(c.image), h('span.tname', c.name), h('span.tfloor', btc(c.floor), ' BTC'))));
       }
     } catch (e) {
-      mount(tbody, empty(e.message));
+      mount(tbody, empty(say(e)));
     }
   }
 

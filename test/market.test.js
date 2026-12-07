@@ -150,3 +150,23 @@ test('my items: an empty move-in address is not an incoming item; a sent item is
     assert.deepEqual(mine.ready.map(h => h.vaultId), [empty.vaultId]);
   } finally { await S.market.close?.(); rmSync(S.dataDir, { recursive: true, force: true }); }
 });
+
+test('move-in addresses: a released address is handed out again only while it is still empty', async () => {
+  const hub = createMemoryHub(), chain = fakeChain('test');
+  const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
+  const S = node(hub, chain, root, 'mv');
+  const page = { page: true, owner: true };
+  try {
+    const a = await callTool(S.market, page, 'move_in_address');
+    const b = await callTool(S.market, page, 'move_in_address');
+    assert.notEqual(a.address, b.address, 'an address still in use is never handed out twice');
+    assert.deepEqual(await callTool(S.market, page, 'release_address', { vaultId: a.vaultId }), { released: true });
+    assert.equal((await callTool(S.market, page, 'move_in_address')).address, a.address);
+    await callTool(S.market, page, 'release_address', { vaultId: a.vaultId });
+    chain.fund(a.address, 10_000, ['12'.repeat(32) + 'i0'], { confirmed: false });
+    const c = await callTool(S.market, page, 'move_in_address');
+    assert.notEqual(c.address, a.address, 'something arrived meanwhile: not reused');
+    await S.market.vaults.refresh();
+    await assert.rejects(callTool(S.market, page, 'release_address', { vaultId: a.vaultId }), /not an empty move-in address/);
+  } finally { await S.market.close?.(); rmSync(S.dataDir, { recursive: true, force: true }); }
+});

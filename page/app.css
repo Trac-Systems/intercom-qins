@@ -435,7 +435,8 @@ main { min-height: calc(100vh - var(--top-h)); }
 .attrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
 .attr { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
 .attr small { color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: 10px; font-weight: 600; }
-.attr b { font-weight: 600; }
+.attr { min-width: 0; }
+.attr b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hist { display: flex; flex-direction: column; }
 .hrow { display: grid; grid-template-columns: 50px 1fr auto auto; gap: 12px; align-items: center; height: 38px; border-bottom: 1px solid var(--border-soft); }
 .hrow .k { color: var(--success); font-weight: 600; font-size: 12px; }

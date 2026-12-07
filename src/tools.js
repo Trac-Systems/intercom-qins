@@ -21,6 +21,7 @@ export const TOOLS = [
   { name: 'trades', who: 'all', description: 'Your buys and sales with their state.', inputSchema: obj({ active: { type: 'boolean' } }) },
   { name: 'watches', who: 'all', description: 'Your price watches and their hits.', inputSchema: obj() },
   { name: 'move_in_address', who: 'all', description: 'A fresh sale-vault address. Send exactly one item there (from TAP Wallet).', inputSchema: obj() },
+  { name: 'release_address', who: 'all', description: 'Nothing was sent to this move-in address (the wallet send failed or was declined): the next move_in_address may hand it out again.', inputSchema: obj({ vaultId: str }, ['vaultId']) },
   { name: 'list', who: 'all', description: 'List an item of a ready sale vault at a price in sats. payout: a fresh vault address that never received anything (default: a new BTC vault of this app). Below half the floor needs confirm:true.', inputSchema: obj({ vaultId: str, price: int, payout: str, confirm: { type: 'boolean' } }, ['vaultId', 'price']) },
   { name: 'reprice', who: 'all', description: 'Change the price of your listing (sats).', inputSchema: obj({ listingId: str, price: int, confirm: { type: 'boolean' } }, ['listingId', 'price']) },
   { name: 'delist', who: 'all', description: 'Take your listing down (free).', inputSchema: obj({ listingId: str }, ['listingId']) },
@@ -154,7 +155,21 @@ export async function callTool(market, caller, name, args = {}) {
     case 'my_items': return market.myItems();
     case 'trades': return market.trades(args);
     case 'watches': return { rows: market.watchesList };
-    case 'move_in_address': { const v = market.vaults.create({ purpose: 'sale' }); market.changed('vaults'); return { vaultId: v.vaultId, address: v.address }; }
+    case 'move_in_address': {
+      // Reuse an address whose send never happened (released by the page), after checking it is still empty
+      // on chain and in the mempool; otherwise make a new one. Each sale vault holds one item.
+      for (const row of market.vaults.rows().filter(r => r.purpose === 'sale' && r.state === 'waiting' && r.released && !r.coin)) {
+        const coins = await market.chain.utxos(row.address).catch(() => null);
+        if (coins && !coins.length) { market.vaults.update(row.id, { released: false }); return { vaultId: row.id, address: row.address }; }
+      }
+      const v = market.vaults.create({ purpose: 'sale' }); market.changed('vaults'); return { vaultId: v.vaultId, address: v.address };
+    }
+    case 'release_address': {
+      const row = market.vaults.row(args.vaultId);
+      if (!row || row.purpose !== 'sale' || row.state !== 'waiting' || row.coin) throw Object.assign(new Error('that address is not an empty move-in address'), { code: 'conflict' });
+      market.vaults.update(row.id, { released: true });
+      return { released: true };
+    }
     case 'list': return market.list(args);
     case 'reprice': return market.reprice(args);
     case 'delist': return market.delist(args);

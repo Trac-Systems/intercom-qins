@@ -3,7 +3,7 @@
 import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, tip, spinner } from '../lib/ui.js';
-import { itemName, dur, short } from '../lib/fmt.js';
+import { itemName, dur, short, say } from '../lib/fmt.js';
 import { tool, openInTab } from '../api.js';
 import { onAreas } from '../app.js';
 import { get, set, on } from '../lib/store.js';
@@ -65,7 +65,7 @@ export async function signNow(only) {
     track(res.filter((r) => r.status === 'fulfilled').map((r) => r.value.trade));
   } catch (e) {
     list.forEach((t) => declined.add(t.tid));
-    toast(e?.message?.includes('reject') || e?.code === 4001 ? 'Signature declined' : (e?.message || 'TAP Wallet did not sign'), 'bad');
+    toast(e?.message?.includes('reject') || e?.code === 4001 ? 'Signature declined' : (say(e, 'TAP Wallet did not sign')), 'bad');
   } finally {
     list.forEach((t) => signing.delete(t.tid));
     set({ trades: get().trades.slice() });
@@ -125,7 +125,7 @@ function tradeRow(t) {
     (needsSign || canCancel || t.txid) ? h('div.tr-acts',
       t.txid ? h('span.mono.dim', { tip: t.txid }, 'tx ' + short(t.txid, 6, 4)) : null,
       h('div.sp'),
-      canCancel ? h('button.btn.ghost.xs', { type: 'button', onclick: async () => { try { await tool('cancel', { tid: t.tid }); refresh(); } catch (e) { toast(e.message, 'bad'); } } }, 'Cancel') : null,
+      canCancel ? h('button.btn.ghost.xs', { type: 'button', onclick: async () => { try { await tool('cancel', { tid: t.tid }); refresh(); } catch (e) { toast(say(e), 'bad'); } } }, 'Cancel') : null,
       needsSign ? (get().inFrame
         ? h('button.btn.pri.xs', { type: 'button', onclick: () => openInTab() }, 'Open Market to sign', icon('external', 's'))
         : h('button.btn.pri.xs', { type: 'button', onclick: () => signNow([t.tid]) }, 'Sign')) : null,

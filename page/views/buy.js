@@ -2,7 +2,7 @@
 import { h, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, tip, spinner, seg } from '../lib/ui.js';
-import { itemName } from '../lib/fmt.js';
+import { itemName, say } from '../lib/fmt.js';
 import { tool, openInTab } from '../api.js';
 import { get } from '../lib/store.js';
 import * as wallet from '../wallet.js';
@@ -11,7 +11,7 @@ export async function ensureWallet() {
   if (get().inFrame) { await openInTab(); return false; }
   if (get().wallet.connected) return true;
   if (!get().wallet.present) { toast('Install or unlock TAP Wallet, then reload', 'bad'); return false; }
-  try { await wallet.connect(); return true; } catch (e) { toast(e?.message || 'Connection refused', 'bad'); return false; }
+  try { await wallet.connect(); return true; } catch (e) { toast(say(e, 'Connection refused'), 'bad'); return false; }
 }
 
 // Where the bought item goes: a fresh TAP Wallet vault (default) or this app's sale vault ("market").
@@ -72,7 +72,7 @@ export async function buyOne(l) {
     mount(sum, feeRows(q), !q.coinsOk && !wallet.canVaultPay() ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
     btn.disabled = !q.coinsOk && !wallet.canVaultPay();
     mount(btn, 'Buy for ', price(q.total));
-  } catch (e) { mount(sum, h('p.err', e.message)); return; }
+  } catch (e) { mount(sum, h('p.err', say(e))); return; }
   btn.onclick = async () => {
     btn.disabled = true; mount(btn, spinner(), 'Starting');
     try {
@@ -92,7 +92,7 @@ export async function buyOne(l) {
       t.track([trade]);
       t.openTrades();
     } catch (e) {
-      toast(e.message, 'bad');
+      toast(say(e), 'bad');
       btn.disabled = false; mount(btn, 'Try again');
     }
   };

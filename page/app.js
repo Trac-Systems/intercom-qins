@@ -1,7 +1,7 @@
 // qord market page: boot, router, top bar.
 import { h, icon, mount } from './lib/dom.js';
 import { initTips, toast, overlay, copyField, tip } from './lib/ui.js';
-import { short, btc, sats, num } from './lib/fmt.js';
+import { short, btc, sats, num, say } from './lib/fmt.js';
 import { get, set, on } from './lib/store.js';
 import { isMock, params, ticketLogin, status as getStatus, events, tool, openInTab } from './api.js';
 import * as wallet from './wallet.js';
@@ -92,7 +92,7 @@ function walletBtn() {
   const paint = () => {
     const w = get().wallet, inFrame = get().inFrame;
     if (inFrame) {
-      mount(el, h('button.btn.pri.sm', { type: 'button', onclick: () => openInTab().catch((e) => toast(e.message, 'bad')), tip: 'TAP Wallet works in a normal browser tab. This opens the market there.' }, 'Open Market', icon('external', 's')));
+      mount(el, h('button.btn.pri.sm', { type: 'button', onclick: () => openInTab().catch((e) => toast(say(e), 'bad')), tip: 'TAP Wallet works in a normal browser tab. This opens the market there.' }, 'Open Market', icon('external', 's')));
       return;
     }
     if (w.connected) {
@@ -103,7 +103,7 @@ function walletBtn() {
         type: 'button',
         onclick: async () => {
           if (!w.present) { toast('Install or unlock TAP Wallet, then reload', 'bad'); return; }
-          try { await wallet.connect(); toast('TAP Wallet connected'); } catch (e) { toast(e?.message || 'Connection refused', 'bad'); }
+          try { await wallet.connect(); toast('TAP Wallet connected'); } catch (e) { toast(say(e, 'Connection refused'), 'bad'); }
         },
       }, icon('wallet', 's'), h('span.lbl-long', 'Connect TAP Wallet'), h('span.lbl-short', 'Connect')));
     }
@@ -179,7 +179,7 @@ function openSearch() {
         rows.push(h('a.sr-row', { href: `#/i/${encodeURIComponent(it.id)}`, onclick: () => m.close() }, art(it.art, { cls: 'thumb' }), h('span.t', it.name || it.collection?.name || 'Inscription', it.name ? null : h('small', ' ' + num(it))), row.price != null ? h('span.v', btc(row.price), ' BTC') : h('span.v.mono', short(it.id, 6, 4))));
       }
       mount(list, ...(rows.length ? rows : [h('p.muted.pad', 'Nothing found')]));
-    } catch (e) { mount(list, h('p.err.pad', e.message)); }
+    } catch (e) { mount(list, h('p.err.pad', say(e))); }
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 160); });
   input.addEventListener('keydown', (e) => {
@@ -226,7 +226,7 @@ export function openSettings() {
             const r = await wallet.receiveAddress('btc');
             if (!r?.address) return toast('Connect TAP Wallet first', 'bad');
             go.disabled = true;
-            try { await tool('move_out', { vaultId: v.vaultId, to: r.address }); toast('Moving to your TAP Wallet vault'); } catch (e) { toast(e.message, 'bad'); go.disabled = false; }
+            try { await tool('move_out', { vaultId: v.vaultId, to: r.address }); toast('Moving to your TAP Wallet vault'); } catch (e) { toast(say(e), 'bad'); go.disabled = false; }
           };
           return kv(v.purpose === 'fuel' ? 'Fuel' : 'Sale proceeds', h('span', h('span', { tip: sats(v.value) }, btc(v.value) + ' BTC '), go));
         }),
@@ -247,7 +247,7 @@ async function boot() {
   }
   set({ inFrame });
   initTips();
-  try { await ticketLogin(); } catch (e) { toast('Login failed: ' + e.message, 'bad'); }
+  try { await ticketLogin(); } catch (e) { toast('Login failed: ' + say(e), 'bad'); }
 
   const app = document.getElementById('app');
   mount(app, topbar(), h('main#main'));
@@ -265,5 +265,5 @@ async function boot() {
 
 boot().catch((e) => {
   console.error(e);
-  document.getElementById('app').append(h('p.err.pad', 'Could not start: ' + e.message));
+  document.getElementById('app').append(h('p.err.pad', 'Could not start: ' + say(e)));
 });
