@@ -199,7 +199,9 @@ export function openSettings() {
     body.push(h('div.sect', h('div.label', 'TAP Wallet'),
       h('div.card.pad',
         kv('Address', h('span.mono', short(w.address, 8, 6))),
-        kv('Vault features', w.caps?.vault?.list ? 'yes' : 'no', 'Lets this page see your TAP Wallet vaults and move items into the market.'),
+        kv('Vaults', w.caps?.vault?.list ? 'Connected' : h('span.warntext', 'Update TAP Wallet'),
+          w.caps?.vault?.list ? 'This page can see your TAP Wallet vaults and move items into the market.'
+            : 'Your TAP Wallet is too old to share its vaults with this page. TAP Wallet 1.0.54 or newer can.'),
         h('div.kv', h('span'), h('button.link', { type: 'button', onclick: () => { wallet.disconnect(); m.close(); } }, 'Disconnect')))));
   }
   if (s) {

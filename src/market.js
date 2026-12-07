@@ -678,7 +678,10 @@ export class Market extends EventEmitter {
         listing: row.listing ? this.#ownListingView(row) : null, state: row.state, confirmed: !!row.coin?.confirmed,
         needsRevault: row.needsRevault ? { reason: row.needsRevault.reason, error: row.needsRevault.error ?? null } : null,
         moveError: row.moveError ?? null, movedBy: row.state === 'spent' ? row.spentBy : null };
-      if (row.state === 'waiting') { if (Date.now() - row.created < 24 * 3600_000) out.incoming.push(holding); }
+      // An empty move-in address is not an incoming item: nothing was sent yet (the wallet send may never happen).
+      // It stays watched and shows up here once a coin arrives.
+      if (row.state === 'waiting') continue;
+      if (row.state === 'ready' && row.coin && !row.coin.confirmed) out.incoming.push(holding);
       else if (row.state === 'moving') out.moving.push(holding);
       else if (row.state === 'listed' || row.state === 'trading') out.listed.push(holding);
       else out.ready.push(holding);

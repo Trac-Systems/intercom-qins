@@ -87,7 +87,7 @@ export function render(root) {
       mount(secArriving, ...(arriving.length ? [head('On the way', arriving.length, 'Items arriving from a wallet or leaving the market. They need one confirmation.'),
         h('div.card', arriving.map((a) => h('div.row',
           a.mv ? art(a.mv.item?.art, { cls: 'thumb' }) : a.in.item ? art(a.in.item.art, { cls: 'thumb' }) : h('span.thumb.ph', icon('in', 's')),
-          // docs: incoming = {address, txid, confirmations}; the app returns waiting holdings. Accept both.
+          // incoming = items sent in, waiting for one confirmation.
           h('div.t', h('b', a.mv ? itemName(a.mv.item) : a.in.item ? itemName(a.in.item) : 'Incoming item'),
             h('small.dim', a.mv ? 'Moving out' : `${a.in.confirmations ? a.in.confirmations + ' confirmation' : a.in.item ? 'Waiting for 1 confirmation' : 'Waiting for the item'} · ${short(a.in.address, 6, 4)}`)),
           h('span.pill.wait', spinner(), a.mv ? 'Moving' : 'Arriving'))))] : []));

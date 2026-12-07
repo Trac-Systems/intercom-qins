@@ -17,7 +17,7 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 | `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?}` | `{rows:[{kind, listing, price, txid?, ts}]}` |
 | `item` | `{id}` (listing id or inscription id) | `{item:Item, listing:Listing\|null, history:[{kind, price, txid, ts}]}` |
 | `search` | `{q}` | `{collections:[Collection], items:[Listing]}` (q = name, slug, inscription id or number) |
-| `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[Holding]}` (incoming = move-in addresses waiting for their item, shown for a day; the app's BTC vaults are in `status.funds`) |
+| `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[Holding]}` (incoming = items sent in that wait for one confirmation; empty move-in addresses are not listed; the app's BTC vaults are in `status.funds`) |
 | `trades` | `{active?:true}` | `{rows:[Trade]}` |
 | `watches` | – | `{rows:[{id, slug, below, hits}]}` |
 

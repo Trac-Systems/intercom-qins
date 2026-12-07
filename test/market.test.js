@@ -130,3 +130,23 @@ test('a full trade between two apps over a memory swarm', { timeout: 90_000 }, a
     rmSync(S.dataDir, { recursive: true, force: true }); rmSync(B.dataDir, { recursive: true, force: true });
   }
 });
+
+test('my items: an empty move-in address is not an incoming item; a sent item is until it confirms', async () => {
+  const hub = createMemoryHub(), chain = fakeChain('test');
+  const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
+  const S = node(hub, chain, root, 'mi');
+  try {
+    const empty = S.market.vaults.create();
+    const sent = S.market.vaults.create();
+    chain.fund(sent.address, 10_000, ['cd'.repeat(32) + 'i0'], { confirmed: false });
+    await S.market.vaults.refresh();
+    let mine = await S.market.myItems();
+    assert.deepEqual(mine.incoming.map(h => h.vaultId), [sent.vaultId]);
+    assert.ok(!JSON.stringify(mine).includes(empty.address));
+    assert.equal(mine.ready.length, 0);
+    chain.fund(empty.address, 10_000, ['ef'.repeat(32) + 'i0']);
+    await S.market.vaults.refresh();
+    mine = await S.market.myItems();
+    assert.deepEqual(mine.ready.map(h => h.vaultId), [empty.vaultId]);
+  } finally { await S.market.close?.(); rmSync(S.dataDir, { recursive: true, force: true }); }
+});
