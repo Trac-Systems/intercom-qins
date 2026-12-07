@@ -81,7 +81,8 @@ export async function buyOne(l) {
       let trade;
       if (pay.from === 'vault') {
         mount(btn, spinner(), 'Approve in TAP Wallet');
-        const coin = await wallet.vaultPayCoin(q.amounts[0]);
+        const vq = await tool('quote', { listingIds: [l.id], payer: wallet.payer(), coinType: 'p2wpkh' });
+        const coin = await wallet.vaultPayCoin(vq.amounts[0]);
         ({ trade } = await tool('buy', { listingId: l.id, payer: { address: coin.address }, to, change, waitForCoins: true }));
       } else {
         ({ trade } = await tool('buy', { listingId: l.id, payer: wallet.payer(), to, change }));

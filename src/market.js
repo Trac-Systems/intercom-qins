@@ -475,9 +475,10 @@ export class Market extends EventEmitter {
     return change;
   }
 
-  async quote({ listingIds, payer, feerate, reserve }) {
+  async quote({ listingIds, payer, feerate, reserve, coinType }) {
     payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve);
-    const script = hex(addressScript(payer.address, this.net));
+    // coinType 'p2wpkh': price the buy for a TAP Wallet vault pay coin (P2WPKH) instead of the payer's own coin type.
+    const script = coinType === 'p2wpkh' ? '0014' + '00'.repeat(20) : hex(addressScript(payer.address, this.net));
     const rows = listingIds.map(id => this.book.get(id)).filter(Boolean);
     let price = 0, fee = 0, networkFee = 0;
     for (const l of rows) { const c = this.#tradeCost(l.price, feerate, script, 1); price += c.price; fee += c.fee; networkFee += c.networkFee; }
