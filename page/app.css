@@ -165,6 +165,9 @@ input.num:focus { border-color: #c5445999; }
 /* price */
 .price { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .price .unit { color: var(--muted); font-weight: 500; font-size: .85em; }
+.price .usd { color: var(--muted); font-weight: 500; font-size: .85em; margin-left: .45em; }
+.btn .price .usd { color: inherit; opacity: .8; }
+.price.big .usd { font-size: 14px; }
 .price.big { font-size: 26px; letter-spacing: -.01em; }
 .price.big .unit { font-size: 14px; }
 
@@ -186,6 +189,7 @@ input.num:focus { border-color: #c5445999; }
 .art { position: relative; overflow: hidden; background: var(--surface-2); aspect-ratio: 1; width: 100%; }
 .art svg, .art iframe, .art img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border: 0; pointer-events: none; }
 .art img { object-fit: cover; }
+.art.framed iframe { width: 400px; height: 400px; right: auto; bottom: auto; transform-origin: 0 0; }
 .art.none::after { content: ''; position: absolute; inset: 30%; border-radius: 50%; border: 2px dashed var(--border); }
 .art.thumb { width: 36px; height: 36px; border-radius: var(--r); flex: none; }
 .art.thumb.sm { width: 28px; height: 28px; }

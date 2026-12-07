@@ -11,7 +11,7 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 
 | Tool | Args | Data |
 |---|---|---|
-| `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, funds:{vaults:[{vaultId, address, purpose:"payout"\|"fuel", value, confirmed, state}], sats, feeCoins:{count, sats}, reserve}, config:{feeBps, feeAddress, feeXpub:boolean, seq}}` (`feeAddress` = today's fee address) |
+| `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, funds:{vaults:[{vaultId, address, purpose:"payout"\|"fuel", value, confirmed, state}], sats, feeCoins:{count, sats}, reserve}, config:{feeBps, feeAddress, feeXpub:boolean, seq}, usd:{btc, ts}\|null}` (`feeAddress` = today's fee address; `usd.btc`: BTC/USD, the median of mempool.space, Coinbase, Kraken and Bitstamp, refreshed every minute, mainnet only) |
 | `collections` | `{kind:"ordinals"\|"dmt", sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
 | `collection` | `{slug, sort:"price"\|"recent"\|"number"\|"rarity", min?, max?, attrs?:{name:value\|[values]}, online?:boolean, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
 | `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?}` | `{rows:[{kind, listing, price, txid?, ts}]}` |
@@ -37,6 +37,7 @@ Items of collections that publish metadata (read at runtime, see PROTOCOL.md) ca
 | Tool | Args | Data |
 |---|---|---|
 | `move_in_address` | – | `{vaultId, address}`: a fresh sale vault; send exactly one item there. |
+| `moved_in` | `{vaultId, txid?, itemId?}` | `{vaultId, state}`: the item was sent to this move-in address (TAP Wallet returned `txid`); it shows in `my_items.incoming` at once and the address is checked now (it can no longer be released) |
 | `release_address` | `vaultId` | `{released:true}`: nothing was sent to that move-in address (send failed or declined); the next `move_in_address` may reuse it after checking it is still empty |
 | `list` | `{vaultId, price, payout?, confirm?:true}` | `{listing}`. Refused below 50% of the floor unless `confirm`. `payout` must be a fresh address (never paid, not used by another listing); the page takes a fresh TAP Wallet BTC vault address (`getVaultReceiveAddress({kind:"btc"})`); without it the app makes a new BTC vault of its own. On a sale the payout gets the price plus the item coin's sats beyond the item's own (its fee reserve). |
 | `reprice` | `{listingId, price, confirm?:true}` | `{listing}` |

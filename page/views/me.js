@@ -70,8 +70,10 @@ export function render(root) {
     btn.disabled = true; mount(btn, spinner(), 'Approve in TAP Wallet');
     try {
       const target = await tool('move_in_address');
-      try { await wallet.vaultSend(v.vaultId, target.address); }
+      let sent;
+      try { sent = await wallet.vaultSend(v.vaultId, target.address); }
       catch (e) { tool('release_address', { vaultId: target.vaultId }).catch(() => {}); throw e; }
+      await tool('moved_in', { vaultId: target.vaultId, ...(sent?.txid ? { txid: sent.txid } : {}), ...(item?.id ? { itemId: item.id } : {}) }).catch(() => {});
       toast(`${itemName(item)} is on its way`);
       loadWallet(); loadMine();
     } catch (e) {
@@ -80,10 +82,15 @@ export function render(root) {
     }
   }
 
-  async function loadMine() {
+  let lastMine = '';
+  async function loadMine(ev) {
     try {
       const r = await tool('my_items');
       if (stopped) return;
+      // Market events arrive often; repainting unchanged items would reload every preview (flicker).
+      const sig = JSON.stringify(r);
+      if (ev?.areas && sig === lastMine) return;
+      lastMine = sig;
       const arriving = [...r.incoming.map((x) => ({ in: x })), ...r.moving.map((x) => ({ mv: x }))];
       mount(secArriving, ...(arriving.length ? [head('On the way', arriving.length, 'Items arriving from a wallet or leaving the market. They need one confirmation.'),
         h('div.card', arriving.map((a) => h('div.row',

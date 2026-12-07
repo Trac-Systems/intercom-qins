@@ -22,6 +22,7 @@ export const TOOLS = [
   { name: 'trades', who: 'all', description: 'Your buys and sales with their state.', inputSchema: obj({ active: { type: 'boolean' } }) },
   { name: 'watches', who: 'all', description: 'Your price watches and their hits.', inputSchema: obj() },
   { name: 'move_in_address', who: 'all', description: 'A fresh sale-vault address. Send exactly one item there (from TAP Wallet).', inputSchema: obj() },
+  { name: 'moved_in', who: 'all', description: 'The item was sent to this move-in address (TAP Wallet returned txid): show it as incoming now.', inputSchema: obj({ vaultId: str, txid: str, itemId: str }, ['vaultId']) },
   { name: 'release_address', who: 'all', description: 'Nothing was sent to this move-in address (the wallet send failed or was declined): the next move_in_address may hand it out again.', inputSchema: obj({ vaultId: str }, ['vaultId']) },
   { name: 'list', who: 'all', description: 'List an item of a ready sale vault at a price in sats. payout: a fresh vault address that never received anything (default: a new BTC vault of this app). Below half the floor needs confirm:true.', inputSchema: obj({ vaultId: str, price: int, payout: str, confirm: { type: 'boolean' } }, ['vaultId', 'price']) },
   { name: 'reprice', who: 'all', description: 'Change the price of your listing (sats).', inputSchema: obj({ listingId: str, price: int, confirm: { type: 'boolean' } }, ['listingId', 'price']) },
@@ -165,9 +166,10 @@ export async function callTool(market, caller, name, args = {}) {
       }
       const v = market.vaults.create({ purpose: 'sale' }); market.changed('vaults'); return { vaultId: v.vaultId, address: v.address };
     }
+    case 'moved_in': return market.movedIn(args);
     case 'release_address': {
       const row = market.vaults.row(args.vaultId);
-      if (!row || row.purpose !== 'sale' || row.state !== 'waiting' || row.coin) throw Object.assign(new Error('that address is not an empty move-in address'), { code: 'conflict' });
+      if (!row || row.purpose !== 'sale' || row.state !== 'waiting' || row.coin || row.sent) throw Object.assign(new Error('that address is not an empty move-in address'), { code: 'conflict' });
       market.vaults.update(row.id, { released: true });
       return { released: true };
     }

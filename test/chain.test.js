@@ -312,3 +312,18 @@ test('LRU entries expire by TTL and disk writes honor the byte cap', async (t) =
   assert.equal(files.length, 2);
   assert.ok(info.reduce((bytes, entry) => bytes + entry.size, 0) <= 50);
 });
+
+test('BTC/USD is the median of the public sources that answer', async () => {
+  const json = (body) => () => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  const chain = createChain({ fetch: fixtureFetch(new Map([
+    ['https://mempool.space/api/v1/prices', json({ time: 1, USD: 100_000 })],
+    ['https://api.coinbase.com/v2/prices/BTC-USD/spot', json({ data: { amount: '100200.5' } })],
+    ['https://api.kraken.com/0/public/Ticker?pair=XBTUSD', () => new Response('', { status: 503 })],
+    ['https://www.bitstamp.net/api/v2/ticker/btcusd/', json({ last: '7' })], // nonsense: ignored
+  ])) });
+  const p = await chain.btcUsd();
+  assert.equal(p.sources, 2);
+  assert.equal(p.usd, 100_100);
+  const none = createChain({ fetch: async () => new Response('', { status: 500 }) });
+  assert.equal(await none.btcUsd(), null);
+});

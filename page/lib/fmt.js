@@ -1,4 +1,5 @@
 // Formatting: amounts are integer sats, times ms since epoch.
+import { get } from './store.js';
 
 export const SATS = 100_000_000;
 
@@ -10,6 +11,16 @@ export function btc(sats, { min = 4 } = {}) {
   let d = min;
   while (d < 8 && Math.abs(v) < Math.pow(10, 2 - d)) d++;
   return v.toFixed(d).replace(/\.?0+$/, '');
+}
+
+// US dollars for sats at the app's BTC price (median of public sources), or null while no price is known.
+export function usd(sats) {
+  const rate = get().status?.usd?.btc;
+  if (!rate || sats == null || Number.isNaN(sats)) return null;
+  const v = sats / SATS * rate;
+  if (v >= 1000) return '$' + Math.round(v).toLocaleString('en-US');
+  if (v >= 0.01) return '$' + v.toFixed(2);
+  return '<$0.01';
 }
 
 export function sats(n) {

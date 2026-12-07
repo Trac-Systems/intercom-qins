@@ -110,11 +110,39 @@ export class Market extends EventEmitter {
     every(5 * 60_000, async () => { const c = await this.vaults.refresh({ all: true }); if (c.length) this.changed('vaults'); this.book.sweep(); });
     every(60_000, async () => this.buyer.confirmations());
     every(60_000, async () => this.retryFunding());
+    every(60_000, async () => this.#refreshPrice());
     every(3600_000, async () => this.#snapshotFloors());
     every(30 * 60_000, async () => { if (this.configEnvelope) this.transport.rebroadcast(this.configEnvelope); });
     every(60_000, async () => this.#revaults());
     every(5 * 60_000, async () => { if (await this.feeCoins.refresh()) this.changed('vaults'); await this.#topUpFuel(); });
     setTimeout(() => { this.#heartbeat(); this.#announceAll(); this.vaults.refresh().then(c => c.length && this.changed('vaults')).catch(() => {}); }, 2000).unref();
+    this.#refreshPrice().catch(() => {});
+  }
+
+  /** BTC/USD for the page (mainnet only; testnet coins have no price). */
+  async #refreshPrice() {
+    if (this.net !== 'main' || !this.chain.btcUsd) return;
+    const p = await this.chain.btcUsd();
+    if (!p) return;
+    const before = this.btcUsd?.usd;
+    this.btcUsd = p;
+    if (!before || Math.abs(p.usd - before) / before > 0.001) this.changed('status');
+  }
+
+  /**
+   * The page sent an item to a move-in address (TAP Wallet returned the txid): show it as incoming at once and look
+   * for the coin now instead of at the next minute's refresh.
+   */
+  async movedIn({ vaultId, txid, itemId }) {
+    const row = this.vaults.row(vaultId);
+    if (!row || row.purpose !== 'sale') throw err('not_found', 'unknown move-in address');
+    if (txid != null && !/^[0-9a-f]{64}$/.test(txid)) throw err('invalid_argument', 'txid');
+    if (itemId != null && !/^[0-9a-f]{64}i\d+$/.test(itemId)) throw err('invalid_argument', 'itemId');
+    if (row.state === 'waiting') this.vaults.update(row.id, { sent: { txid: txid ?? null, itemId: itemId ?? null, ts: Date.now() }, released: false });
+    this.changed('vaults');
+    const c = await this.vaults.refresh().catch(() => []);
+    if (c.length) { this.changed('vaults'); this.#afterRefresh(c); }
+    return { vaultId, state: this.vaults.row(vaultId)?.state };
   }
 
   async close() {
@@ -163,14 +191,24 @@ export class Market extends EventEmitter {
     return msg;
   }
 
-  #announce(row) { return this.transport.send(bookChannel(this.net), this.#listMessage(row)); }
+  /**
+   * Send on the book channel and apply the same message to our own book: the network does not echo our own messages,
+   * so without this our own listings never reached our book ("Not listed", missing from the collection).
+   */
+  #bookSend(message) {
+    const sent = this.transport.send(bookChannel(this.net), message);
+    try { this.book.onEnvelope({ from: this.self, message }); } catch (error) { this.log(`own book: ${error.message}`); }
+    return sent;
+  }
+
+  #announce(row) { return this.#bookSend(this.#listMessage(row)); }
   async #announceAll() {
     for (const row of this.vaults.rows()) if (row.state === 'listed') this.#announce(row);
-    for (const s of this.sold.slice(-50)) this.transport.send(bookChannel(this.net), s);
+    for (const s of this.sold.slice(-50)) this.#bookSend(s);
   }
   async #heartbeat() {
     const ids = this.vaults.rows().filter(r => ['listed', 'trading'].includes(r.state) && r.listing).map(r => r.listing.id);
-    this.transport.send(bookChannel(this.net), { t: 'hb', v: 1, net: this.net, ids, busy: this.seller.busyIds(), queue: this.seller.queueLength(), ts: Date.now() });
+    this.#bookSend({ t: 'hb', v: 1, net: this.net, ids, busy: this.seller.busyIds(), queue: this.seller.queueLength(), ts: Date.now() });
   }
 
   announceSold(row, take, txid) {
@@ -178,7 +216,7 @@ export class Market extends EventEmitter {
     const used = this.#load('payouts.json', []);
     if (row.lastPayout && !used.includes(row.lastPayout)) this.#store('payouts.json', [...used, row.lastPayout].slice(-20_000));
     this.sold.push(m); this.sold = this.sold.slice(-200); this.#store('sold.json', this.sold);
-    this.transport.send(bookChannel(this.net), m);
+    this.#bookSend(m);
     this.stats?.recordSale({ slug: row.listing?.collection ?? null, listingId: m.id, price: take.price, txid, ts: m.ts, item: row.items[0] });
     this.changed('vaults');
   }
@@ -226,7 +264,7 @@ export class Market extends EventEmitter {
     if (!row) throw err('not_found', 'unknown listing');
     this.seller.dropListing(id);
     this.vaults.update(row.id, { state: 'ready', listing: null });
-    this.transport.send(bookChannel(this.net), { t: 'delist', v: 1, net: this.net, ids: [id], ts: Date.now() });
+    this.#bookSend({ t: 'delist', v: 1, net: this.net, ids: [id], ts: Date.now() });
     this.#heartbeat();
     this.changed('vaults');
     return {};
@@ -421,7 +459,7 @@ export class Market extends EventEmitter {
   needsRevault(vaultId, reason) {
     const row = this.vaults.row(vaultId);
     this.vaults.update(vaultId, { state: 'ready', revealed: true, needsRevault: { reason, since: Date.now(), relist: row.listing ? { price: row.listing.price, payout: row.listing.payout } : null }, listing: null });
-    this.transport.send(bookChannel(this.net), { t: 'delist', v: 1, net: this.net, ids: row.listing ? [row.listing.id] : [], ts: Date.now() });
+    this.#bookSend({ t: 'delist', v: 1, net: this.net, ids: row.listing ? [row.listing.id] : [], ts: Date.now() });
     this.changed('vaults');
   }
 
@@ -684,6 +722,7 @@ export class Market extends EventEmitter {
         busy: this.seller.busyIds().length, queue: this.seller.queueLength() },
       grinder: { threads: this.grinder.threads, rate: Math.round(this.grinder.rate) },
       funds: this.funds(),
+      usd: this.btcUsd ? { btc: this.btcUsd.usd, ts: this.btcUsd.ts } : null,
       config: { feeBps: this.config.feeBps, feeAddress: feeAddressFor(this.config, this.net), feeXpub: !!this.config.feeXpub?.[this.net], seq: this.config.seq },
       book: { listings: this.book.size },
       warnings: rows.filter(r => r.needsRevault?.error).map(r => ({ vaultId: r.id, code: 'revault', message: r.needsRevault.error })),
@@ -710,11 +749,13 @@ export class Market extends EventEmitter {
       if (row.state === 'spent' || BTC_PURPOSES.has(row.purpose)) continue;
       const v = this.vaults.view(row);
       let item = null;
-      if (row.items.length) {
-        const c = await this.collections.classify(row.items[0]).catch(() => null);
-        const meta = await this.chain.inscription(row.items[0]).catch(() => null);
-        item = { id: row.items[0], number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), ...(c?.rank ? { rank: c.rank, of: c.of } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [],
-          outpoint: row.coin ? `${row.coin.txid}:${row.coin.vout}` : null, value: row.coin?.value ?? null, count: row.items.length };
+      // A sent item still on its way (reported by the page) shows before its coin is seen.
+      const itemIds = row.items.length ? row.items : row.state === 'waiting' && row.sent?.itemId ? [row.sent.itemId] : [];
+      if (itemIds.length) {
+        const c = await this.collections.classify(itemIds[0]).catch(() => null);
+        const meta = await this.chain.inscription(itemIds[0]).catch(() => null);
+        item = { id: itemIds[0], number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), ...(c?.rank ? { rank: c.rank, of: c.of } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [],
+          outpoint: row.coin ? `${row.coin.txid}:${row.coin.vout}` : null, value: row.coin?.value ?? null, count: Math.max(1, row.items.length) };
       }
       const holding = { vaultId: v.vaultId, address: v.address, item, outpoint: item?.outpoint ?? null, value: row.coin?.value ?? null,
         listing: row.listing ? this.#ownListingView(row) : null, state: row.state, confirmed: !!row.coin?.confirmed,
@@ -722,7 +763,11 @@ export class Market extends EventEmitter {
         moveError: row.moveError ?? null, movedBy: row.state === 'spent' ? row.spentBy : null };
       // An empty move-in address is not an incoming item: nothing was sent yet (the wallet send may never happen).
       // It stays watched and shows up here once a coin arrives.
-      if (row.state === 'waiting') continue;
+      if (row.state === 'waiting') {
+        // Sent from TAP Wallet within the last 2 hours: on its way (the coin is not seen yet).
+        if (row.sent && Date.now() - row.sent.ts < 2 * 3600_000) out.incoming.push({ ...holding, sentTxid: row.sent.txid });
+        continue;
+      }
       if (row.state === 'ready' && row.coin && !row.coin.confirmed) out.incoming.push(holding);
       else if (row.state === 'moving') out.moving.push(holding);
       else if (row.state === 'listed' || row.state === 'trading') out.listed.push(holding);

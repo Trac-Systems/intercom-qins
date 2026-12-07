@@ -47,10 +47,14 @@ export class Book {
     if (m.t === 'hb' && Array.isArray(m.ids) && m.ids.length <= MAX_PER_SELLER && m.ids.every(x => hex64.test(x)) && int(m.ts, 1)) {
       if (Math.abs(Date.now() - m.ts) > 10 * 60_000) return;
       const s = this.#seller(from);
-      s.lastHb = Date.now(); s.ids = new Set(m.ids);
-      s.busy = new Set(Array.isArray(m.busy) ? m.busy.filter(x => hex64.test(x)).slice(0, 200) : []);
-      s.queue = int(m.queue, 0, 1000) ? m.queue : 0;
-      this.onChange('book');
+      const busy = Array.isArray(m.busy) ? m.busy.filter(x => hex64.test(x)).slice(0, 200) : [];
+      const queue = int(m.queue, 0, 1000) ? m.queue : 0;
+      // Heartbeats arrive every minute from every seller: only a change (back online, listings, busy, queue) is news.
+      const key = (ids, b, q) => [...ids].sort().join(',') + '|' + [...b].sort().join(',') + '|' + q;
+      const wasOnline = Date.now() - s.lastHb < HB_EVERY * 2.5;
+      const changed = !wasOnline || key(s.ids, s.busy, s.queue) !== key(m.ids, busy, queue);
+      s.lastHb = Date.now(); s.ids = new Set(m.ids); s.busy = new Set(busy); s.queue = queue;
+      if (changed) this.onChange('book');
       return;
     }
     if (m.t === 'delist' && Array.isArray(m.ids) && m.ids.length <= MAX_PER_SELLER) {

@@ -54,3 +54,47 @@ test('split_coins frees BTC from coins marked spendable and keeps every inscript
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('own book messages reach our own book; heartbeats without news are quiet; a sent item shows as incoming at once', async () => {
+  const hub = createMemoryHub(), chain = fakeChain('test');
+  const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
+  const dataDir = mkdtempSync(join(tmpdir(), 'qord-own-'));
+  const wallet = keyFromSeed(randomBytes(32).toString('hex'));
+  const market = new Market({ dataDir, net: 'test', transport: new MemoryTransport({ hub, wallet, skipPow: true, rootKey: root }), wallet,
+    chain, collections: fakeCollections(), stats: memStats(), rootKey: root, threads: 1, lockFactory: () => PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4) });
+  try {
+    // A sent item: incoming right away, before its coin is seen.
+    const target = await callTool(market, { kind: 'owner' }, 'move_in_address', {});
+    const itemId = 'ef'.repeat(32) + 'i0';
+    await callTool(market, { kind: 'owner' }, 'moved_in', { vaultId: target.vaultId, txid: '12'.repeat(32), itemId });
+    let mine = await market.myItems();
+    assert.equal(mine.incoming.length, 1);
+    assert.equal(mine.incoming[0].item.id, itemId);
+    await assert.rejects(callTool(market, { kind: 'owner' }, 'release_address', { vaultId: target.vaultId }), { code: 'conflict' });
+    // The coin arrives; the item is listed; our own book has it (no network echo needed).
+    chain.fund(target.address, 10_000, [itemId]);
+    await market.vaults.refresh();
+    const payout = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 5), true)), network: bitcoin.networks.testnet }).address;
+    const { listing } = await market.list({ vaultId: target.vaultId, price: 50_000, payout });
+    for (let i = 0; i < 50 && market.book.get(listing.id)?.verified !== true; i++) await new Promise(r => setTimeout(r, 20));
+    assert.equal(market.book.get(listing.id)?.verified, true, 'own listing verified in own book');
+    mine = await market.myItems();
+    assert.equal(mine.listed[0].listing.pending, undefined);
+    assert.equal(mine.listed[0].listing.own, true);
+    // Heartbeats: the first is news (seller online), the same one again is not.
+    const changes = [];
+    market.on?.('changed', a => changes.push(a));
+    const book = market.book;
+    const count = { n: 0 };
+    const orig = book.onChange; book.onChange = a => { count.n++; orig(a); };
+    const hb = { t: 'hb', v: 1, net: 'test', ids: [listing.id], busy: [], queue: 0, ts: Date.now() };
+    const other = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
+    book.onEnvelope({ from: other, message: hb });
+    book.onEnvelope({ from: other, message: { ...hb, ts: Date.now() } });
+    assert.equal(count.n, 1);
+    book.onEnvelope({ from: other, message: { ...hb, queue: 2, ts: Date.now() } });
+    assert.equal(count.n, 2);
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

@@ -14,10 +14,14 @@ export function activityTable(slug) {
   const body = h('div.act-body', skeletonRows(8));
   const filt = h('div');
   const paintFilt = () => mount(filt, seg([['', 'All'], ['sale', 'Sales'], ['list', 'Listings']], kind, (v) => { kind = v; paintFilt(); load(); }));
-  async function load() {
+  let lastRows = '';
+  async function load(ev) {
     try {
       const { rows } = await tool('activity', { slug, kind: kind || undefined, limit: 60 });
       if (stopped) return;
+      const sig = JSON.stringify(rows);
+      if (ev?.areas && sig === lastRows) return;
+      lastRows = sig;
       if (!rows.length) { mount(body, empty('Nothing yet.')); return; }
       mount(body, ...rows.filter((a) => a.listing?.item).map((a) => h('a.act-row', { href: `#/i/${encodeURIComponent(a.listing.item.id)}` },
         h('span.a-kind.' + a.kind, h('span.dot'), LABEL[a.kind] || a.kind),

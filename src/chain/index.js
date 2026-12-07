@@ -143,6 +143,13 @@ function decodeMetadata(hex) {
  * @param {{net?: 'main'|'test', fetch?: typeof globalThis.fetch, cacheDir?: string,
  *   log?: {warn?: (message: string) => void}}} [options]
  */
+const PRICE_SOURCES = [
+  ['https://mempool.space/api/v1/prices', (d) => d?.USD],
+  ['https://api.coinbase.com/v2/prices/BTC-USD/spot', (d) => d?.data?.amount],
+  ['https://api.kraken.com/0/public/Ticker?pair=XBTUSD', (d) => Object.values(d?.result ?? {})[0]?.c?.[0]],
+  ['https://www.bitstamp.net/api/v2/ticker/btcusd/', (d) => d?.last],
+];
+
 export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
   const sources = CHAIN_ENDPOINTS[net];
   if (!Object.hasOwn(CHAIN_ENDPOINTS, net)) throw new TypeError('Invalid Bitcoin network');
@@ -235,6 +242,21 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
       throw new TypeError('Invalid recommended fee rates');
     }
     return limits;
+  }
+
+  // BTC/USD from several public sources (no keys); the median of those that answer, so one bad or missing source
+  // changes nothing. null when none answers.
+  async function btcUsd() {
+    const got = await Promise.all(PRICE_SOURCES.map(async ([url, pick]) => {
+      try {
+        const value = Number(pick(await http.json(url, { ttl: MINUTE, maxBytes: 64 * 1024, retries: 0 })));
+        return Number.isFinite(value) && value > 1_000 && value < 10_000_000 ? value : null;
+      } catch { return null; }
+    }));
+    const ok = got.filter((value) => value !== null).sort((a, b) => a - b);
+    if (!ok.length) return null;
+    const mid = ok.length >> 1;
+    return { usd: Math.round(ok.length % 2 ? ok[mid] : (ok[mid - 1] + ok[mid]) / 2), sources: ok.length, ts: Date.now() };
   }
 
   async function ordOutput(base, outpoint) {
@@ -403,6 +425,6 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
     return { ids: [...primary.inscriptions], value: primary.value, address: primary.address, unspent: !primary.spent };
   }
 
-  return { tip, utxos, outspend, tx, txHex, txStatus, broadcast, feerates, output, inscription,
+  return { tip, utxos, outspend, tx, txHex, txStatus, broadcast, feerates, btcUsd, output, inscription,
     inscriptionMetadata, children, content, cleanCoins, itemsAt };
 }

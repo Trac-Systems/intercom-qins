@@ -2,9 +2,10 @@
 import { h, s, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, seg, tip, skeletonRows, empty } from '../lib/ui.js';
-import { btc, pct, compact, ago, itemName, sats, say } from '../lib/fmt.js';
+import { btc, pct, compact, ago, itemName, sats, say, usd } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { onAreas, go } from '../app.js';
+import { get } from '../lib/store.js';
 
 const pref = { window: '24h', sort: 'volume' };
 
@@ -50,13 +51,17 @@ export function render(root, r) {
     mount(winEl, seg([['24h', '24H'], ['7d', '7D'], ['30d', '30D']], pref.window, (v) => { pref.window = v; paintHead(); load(); }));
   }
 
-  async function load() {
+  let lastRows = '', lastFeed = '';
+  async function load(ev) {
     try {
       const { rows } = await tool('collections', { kind, sort: pref.sort, window: pref.window, limit: 50 });
       if (stopped) return;
+      const sig = JSON.stringify(rows) + JSON.stringify(get().status?.usd ?? null);
+      if (ev?.areas && sig === lastRows) return;
+      lastRows = sig;
       const vol = rows.reduce((a, c) => a + (c.volume || 0), 0), sales = rows.reduce((a, c) => a + (c.sales || 0), 0);
       mount(stats, 
-        h('div.stat', h('b', { tip: sats(vol) }, btc(vol, { min: 2 }), h('span.unit', ' BTC')), h('small', `${pref.window} volume`)),
+        h('div.stat', h('b', { tip: [sats(vol), usd(vol)].filter(Boolean).join(' · ') }, btc(vol, { min: 2 }), h('span.unit', ' BTC')), h('small', `${pref.window} volume`)),
         h('div.stat', h('b', compact(sales)), h('small', `${pref.window} sales`)),
       );
       if (!rows.length) { mount(tbody, empty('No collections yet.')); return; }
@@ -81,10 +86,13 @@ export function render(root, r) {
     }
   }
 
-  async function loadFeed() {
+  async function loadFeed(ev) {
     try {
       const { rows } = await tool('activity', { limit: 18 });
       if (stopped) return;
+      const sig = JSON.stringify(rows);
+      if (ev?.areas && sig === lastFeed) return;
+      lastFeed = sig;
       const list = rows.filter((x) => x.listing?.item);
       mount(feed, ...(list.length ? list.map((a) => h('a.feed-row', { href: `#/i/${encodeURIComponent(a.listing.item.id)}` },
         h('span.ago.dim', ago(a.ts)),
@@ -110,6 +118,6 @@ export function render(root, r) {
     ),
   );
   load(); loadFeed();
-  const off = onAreas(['book', 'status'], () => { load(); loadFeed(); });
+  const off = onAreas(['book', 'status'], (ev) => { load(ev); loadFeed(ev); });
   return () => { stopped = true; off(); };
 }

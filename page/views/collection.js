@@ -2,7 +2,7 @@
 import { h, s, icon, mount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, presence, seg, sw, tip, toast, empty, skeletonRows, overlay } from '../lib/ui.js';
-import { btc, compact, pct, itemName, num, parseAmount, ago, sats, SATS, say } from '../lib/fmt.js';
+import { btc, compact, pct, itemName, num, parseAmount, ago, sats, SATS, say, usd } from '../lib/fmt.js';
 import { tool } from '../api.js';
 import { onAreas } from '../app.js';
 import { get, on, inCart, toggleCart, setCart } from '../lib/store.js';
@@ -68,10 +68,15 @@ export function render(root, r) {
     return Object.keys(out).length ? out : undefined;
   }
 
-  async function load() {
+  let lastData = '';
+  async function load(ev) {
     try {
       const res = await tool('collection', { slug, sort, min: f.min ?? undefined, max: f.max ?? undefined, attrs: attrsArg(), online: prefs.online, limit: 100 });
       if (stopped) return;
+      // A market event with unchanged data must not repaint (every preview would reload).
+      const sig = JSON.stringify(res);
+      if (ev?.areas && sig === lastData) return;
+      lastData = sig;
       data = res;
       paintHeader(res.collection);
       if (tab === 'items') { paintRail(); paintToolbar(); paintSweep(); paintGrid(); }
@@ -249,7 +254,7 @@ export function render(root, r) {
 
   root.append(h('section.page.collection', header, tabsEl, body));
   paintTabs(); paintBody(); load();
-  cleanups.push(onAreas(['book'], () => load()));
+  cleanups.push(onAreas(['book'], (ev) => load(ev)));
   cleanups.push(on(['cart'], () => { if (tab === 'items' && data) paintGrid(); }));
   return () => { stopped = true; actT?.destroy(); cleanups.forEach((f) => f()); document.body.classList.remove('rail-open'); };
 }
@@ -296,7 +301,7 @@ function lineChart(points) {
     for (const p of points) if (Math.abs(X(p.t) - x) < Math.abs(X(best.t) - x)) best = p;
     cross.setAttribute('x1', X(best.t)); cross.setAttribute('x2', X(best.t));
     dot.setAttribute('cx', X(best.t)); dot.setAttribute('cy', Y(best.floor));
-    mount(tipEl, h('small', day(best.t)), h('b', btc(best.floor) + ' BTC'));
+    mount(tipEl, h('small', day(best.t)), h('b', btc(best.floor) + ' BTC' + (usd(best.floor) ? ' · ' + usd(best.floor) : '')));
     tipEl.classList.add('on');
     const px = (X(best.t) / W) * r.width;
     tipEl.style.left = Math.min(r.width - 110, Math.max(0, px - 55)) + 'px';
@@ -323,7 +328,7 @@ function dotChart(rows) {
     const c = s('circle.c-pt', { cx: X(p.ts), cy: Y(p.price), r: 4.5 });
     c.addEventListener('pointerenter', () => {
       const r = box.getBoundingClientRect();
-      mount(tipEl, h('small', itemName(p.listing.item) + ' · ' + ago(p.ts) + ' ago'), h('b', btc(p.price) + ' BTC'));
+      mount(tipEl, h('small', itemName(p.listing.item) + ' · ' + ago(p.ts) + ' ago'), h('b', btc(p.price) + ' BTC' + (usd(p.price) ? ' · ' + usd(p.price) : '')));
       tipEl.classList.add('on');
       tipEl.style.left = Math.min(r.width - 160, Math.max(0, (X(p.ts) / W) * r.width - 80)) + 'px';
     });

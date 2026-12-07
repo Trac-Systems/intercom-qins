@@ -135,12 +135,26 @@ export function mockSvg(preview) {
   }
 }
 
+// Rendered previews (DMT renders, HTML/SVG ordinals) draw at the frame's own size, so a small thumbnail frame showed
+// a speck. They render in a fixed FRAME x FRAME page and are scaled to the box, the same picture at every size.
+const FRAME = 400;
+const scaler = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+  for (const e of entries) {
+    const f = e.target.querySelector(':scope > iframe');
+    if (f) f.style.transform = `scale(${e.contentRect.width / FRAME})`;
+  }
+}) : null;
+
 // The card handles clicks on the art box.
 export function art(a, { cls = '', title = '' } = {}) {
   const box = h('div.art' + (cls ? '.' + cls : ''));
   if (!a || !a.preview) { box.classList.add('none'); return box; }
   if (a.preview.startsWith('mock:')) { box.append(mockSvg(a.preview)); return box; }
-  const frame = src => h('iframe', { src, sandbox: 'allow-scripts', loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' });
+  const frame = (src) => {
+    scaler?.observe(box);
+    box.classList.add('framed');
+    return h('iframe', { src, sandbox: 'allow-scripts', loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' });
+  };
   if (a.type === 'image') {
     box.append(h('img', {
       alt: title, loading: 'lazy', referrerPolicy: 'no-referrer',

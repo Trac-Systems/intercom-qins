@@ -1,6 +1,6 @@
 // Shared UI pieces: tooltips, modal, drawer, toast, copy, price, badges.
 import { h, icon, mount } from './dom.js';
-import { btc, sats, seen } from './fmt.js';
+import { btc, sats, seen, usd } from './fmt.js';
 
 // ---------- tooltips: any element with data-tip (hover, focus, tap) ----------
 let bubble, bubbleFor;
@@ -43,8 +43,9 @@ export const tip = (text) => h('button.tip', { type: 'button', tip: text, 'aria-
 
 // ---------- price ----------
 export function price(n, { cls = '', big = false } = {}) {
+  const dollars = usd(n);
   return h('span.price' + (big ? '.big' : '') + (cls ? '.' + cls : ''), { tip: n != null ? sats(n) : null },
-    btc(n), h('span.unit', ' BTC'));
+    btc(n), h('span.unit', ' BTC'), dollars ? h('span.usd', dollars) : null);
 }
 
 // ---------- seller presence ----------
