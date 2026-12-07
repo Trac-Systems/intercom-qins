@@ -1,5 +1,4 @@
-// Item/collection art. Real: sandboxed iframe of the preview URL: scripts allowed (ord previews need them), but no
-// same-origin, no top navigation, no popups, no forms.
+// Item/collection art. Static images can fall back to a sandboxed iframe, which allows scripts for Ord previews.
 // Mock: preview "mock:<style>:<seed>" → deterministic inline SVG, no network.
 import { h, s } from './dom.js';
 
@@ -136,11 +135,23 @@ export function mockSvg(preview) {
   }
 }
 
-// <div class="art"> with an iframe or a mock svg inside. Iframes never get pointer events (the card handles clicks).
+// The card handles clicks on the art box.
 export function art(a, { cls = '', title = '' } = {}) {
   const box = h('div.art' + (cls ? '.' + cls : ''));
   if (!a || !a.preview) { box.classList.add('none'); return box; }
   if (a.preview.startsWith('mock:')) { box.append(mockSvg(a.preview)); return box; }
-  box.append(h('iframe', { src: a.preview, sandbox: 'allow-scripts', loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' }));
+  const frame = src => h('iframe', { src, sandbox: 'allow-scripts', loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' });
+  if (a.type === 'image') {
+    box.append(h('img', {
+      alt: title, loading: 'lazy', referrerPolicy: 'no-referrer',
+      onerror: () => {
+        if (a.fallback) box.replaceChildren(frame(a.fallback));
+        else { box.replaceChildren(); box.classList.add('none'); }
+      },
+      src: a.preview,
+    }));
+  } else {
+    box.append(frame(a.preview));
+  }
   return box;
 }

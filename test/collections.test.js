@@ -4,6 +4,8 @@ import test from 'node:test';
 import { createChain, CHAIN_ENDPOINTS } from '../src/chain/index.js';
 import { createHttp } from '../src/chain/http.js';
 import { createCollections } from '../src/collections/index.js';
+import { loadGibnat, lookupGibnat } from '../src/collections/gibnat.js';
+import { callTool } from '../src/tools.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/data-mainnet.json', import.meta.url), 'utf8'));
 const { childId, parentId, mintId, bitmapId, deployId } = fixture.examples;
@@ -19,6 +21,11 @@ const deployment = fromFixture(deployLookup).result;
 const mintAddress = fromFixture(`${ord}/inscription/${mintId}`).address;
 const tapalytics = `https://api.tapalytics.xyz/address/${mintAddress}/collections/dmt-nat`;
 const renderRow = fromFixture(tapalytics).collections.find((row) => row.inscription === mintId);
+const gibnatTicker = 'dmt-gibnat';
+const gibnatId = '2c5935c1d89c70a4b578cf92176eec4bfbf1444c550ce2e49adfe7c08349f4bci0';
+const rareGibnat = '00f03553da5141b42b8b2dc7f4276ca174d0374846b822d7610d95dc5a3bbc20i0';
+const mythicGibnat = '745685d85b462ff27bd5d424398af4d95836aaaab4e4bf532d2c755ddd936d34i0';
+const assets = 'https://trac-systems.github.io/gibnat-satflow-assets';
 
 function setup({ config, overrides = new Map(), calls = [], net } = {}) {
   const fetch = async (url) => {
@@ -35,6 +42,105 @@ function setup({ config, overrides = new Map(), calls = [], net } = {}) {
   };
   return createCollections({ net, config, chain: createChain({ net, fetch }), http: createHttp({ fetch }) });
 }
+
+function gibnatFixture({ ticker = gibnatTicker, ids = [gibnatId], mint = {}, deploy = {} } = {}) {
+  // Model the TAP payloads on the recorded dmt-nat fixture using the GibNat ticker and snapshot IDs.
+  const overrides = new Map([
+    [`${reader}/getDeployment/${ticker}`, Response.json({ result: {
+      ...deployment, tick: ticker, script_inscription: parentId, ...deploy,
+    } })],
+  ]);
+  for (const id of ids) {
+    const ordinal = { ...fromFixture(`${ord}/inscription/${mintId}`), id };
+    const holder = { ...mintEntry, ins: id, tick: ticker, dmtblck: lookupGibnat(id)?.n ?? 830590, ...mint };
+    overrides.set(`${ord}/inscription/${id}`, Response.json(ordinal));
+    overrides.set(`${reader}/getDmtMintHolder/${id}`, Response.json({ result: holder }));
+  }
+  const http = new Map([...overrides].map(([url, response]) => [url, () => response.clone()]));
+  return setup({ overrides: http });
+}
+
+test('loads the pinned GibNat snapshot, verifies its bytes and looks up visible traits', () => {
+  const bytes = readFileSync(new URL('../src/collections/data/dmt-gibnat.json', import.meta.url));
+  const { count, indexedThroughBlock, items, ticker, traitValues } = loadGibnat(bytes);
+  assert.equal(ticker, gibnatTicker);
+  assert.equal(indexedThroughBlock, 965673);
+  assert.equal(count, 5598);
+  const ids = Object.keys(items);
+  assert.equal(ids.length, count);
+  assert.deepEqual(ids, [...ids].sort());
+  assert.ok(bytes.length < 1_000_000);
+  assert.deepEqual(traitValues[items[gibnatId].traits[0]], ['Background', 'Background 7', 'common']);
+  assert.deepEqual(lookupGibnat(gibnatId), {
+    n: 123045, traits: { Background: 'Background 7', Base: 'Gib', Jacket: 'Jacket 9', Head: 'Head 2', Overlay: 'Gib 3' },
+    rarity: 'Uncommon', traitCount: 4,
+  });
+  assert.equal(lookupGibnat(mintId), null);
+  bytes[bytes.length - 1] = 32;
+  assert.throws(() => loadGibnat(bytes), /SHA-256 mismatch/);
+});
+
+test('uses snapshot metadata and a WebP with a renderer fallback for a verified GibNat mint', async () => {
+  const collections = gibnatFixture();
+  const image = { type: 'image', preview: `${assets}/icon.jpg` };
+  assert.deepEqual((await collections.info(gibnatTicker)).image, image);
+  const item = await collections.classify(gibnatId);
+  assert.equal(item.name, 'GibNat #123045');
+  assert.deepEqual(item.collection, { slug: gibnatTicker, name: 'GibNat', kind: 'dmt', verified: 'onchain', image });
+  assert.deepEqual(Object.fromEntries(item.attrs.map(({ name, value }) => [name, value])), {
+    block: 123045, Background: 'Background 7', Base: 'Gib', Jacket: 'Jacket 9', Head: 'Head 2', Overlay: 'Gib 3',
+    Rarity: 'Uncommon', Traits: 4,
+  });
+  assert.deepEqual(item.art, {
+    type: 'image', preview: `${assets}/images/${gibnatId}.webp`, fallback: `${renderer}/${parentId}/${gibnatId}`,
+  });
+  assert.deepEqual((await collections.known('dmt'))[0].image, image);
+});
+
+test('keeps verified GibNat mints outside the snapshot on the generic DMT path', async () => {
+  const collections = gibnatFixture({ ids: [mintId] });
+  const item = await collections.classify(mintId);
+  assert.equal(item.collection.slug, gibnatTicker);
+  assert.equal(item.name, undefined);
+  assert.deepEqual(item.attrs, [
+    { name: 'block', value: 830590 }, { name: 'element', value: mintEntry.elem.ins }, { name: 'field', value: 11 },
+  ]);
+  assert.deepEqual(item.art, { type: 'dmt', preview: `${renderer}/${parentId}/${mintId}` });
+});
+
+test('requires a successful mint and a matching GibNat deployment before using the snapshot', async () => {
+  for (const fixture of [{ mint: { fail: true } }, { mint: { duplicate: true } },
+    { mint: { dep: parentId } }, { deploy: { tick: 'dmt-nat' } }]) {
+    const collections = gibnatFixture(fixture);
+    const item = await collections.classify(gibnatId);
+    assert.equal(item.collection, null);
+    assert.equal(item.art.type, 'inscription');
+    assert.deepEqual(await collections.known('dmt'), []);
+  }
+  const otherTicker = await gibnatFixture({ ticker: 'dmt-nat' }).classify(gibnatId);
+  assert.equal(otherTicker.collection.slug, 'dmt-nat');
+  assert.equal(otherTicker.name, undefined);
+  assert.equal(otherTicker.art.type, 'dmt');
+});
+
+test('filters GibNat listings by traits and sorts by rarity before pagination', async () => {
+  const ids = [gibnatId, rareGibnat, mythicGibnat, mintId];
+  const collections = gibnatFixture({ ids });
+  const listings = await Promise.all(ids.map(async (id, index) => ({
+    id, item: { id, ...await collections.classify(id) }, price: 1000 + index * 100, online: true,
+  })));
+  const market = { book: { listings: () => [...listings] }, collections, listingView: l => l };
+  const caller = { kind: 'owner' };
+  const filtered = await callTool(market, caller, 'collection', { slug: gibnatTicker, attrs: { Jacket: 'Jacket 9' } });
+  assert.deepEqual(filtered.listings.map(l => l.id), [gibnatId]);
+  assert.ok(filtered.attrs.find(a => a.name === 'Jacket').values.some(v => v.value === 'Jacket 9'));
+  assert.equal(filtered.collection.image.preview, `${assets}/icon.jpg`);
+
+  const first = await callTool(market, caller, 'collection', { slug: gibnatTicker, sort: 'rarity', limit: 2 });
+  assert.deepEqual(first.listings.map(l => l.id), [mythicGibnat, rareGibnat]);
+  const second = await callTool(market, caller, 'collection', { slug: gibnatTicker, sort: 'rarity', limit: 2, cursor: first.nextCursor });
+  assert.deepEqual(second.listings.map(l => l.id), [gibnatId, mintId]);
+});
 
 test('classifies a valid recorded DMT-NAT mint and uses its Tapalytics script', async () => {
   const collections = setup();

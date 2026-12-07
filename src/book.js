@@ -142,7 +142,7 @@ export class Book {
     const first = row.items[0].id;
     const c = await this.collections.classify(first);
     const meta = await this.chain.inscription(first).catch(() => null);
-    return { id: first, number: meta?.number ?? row.items[0].n ?? null, art: c.art, collection: c.collection ?? OTHER, attrs: c.attrs ?? [],
+    return { id: first, number: meta?.number ?? row.items[0].n ?? null, ...(c.name ? { name: c.name } : {}), art: c.art, collection: c.collection ?? OTHER, attrs: c.attrs ?? [],
       outpoint: row.outpoint, value: row.value, count: row.items.length };
   }
 

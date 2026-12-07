@@ -19,9 +19,16 @@ function fakeMarket() {
 
 test('ticket login, session cookie, agent token, owner-only tools, host and origin checks', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'qord-srv-'));
-  const http = await serve(fakeMarket(), { port: 0, dataDir, stop: () => {} });
-  const base = 'http://127.0.0.1:' + http.port;
+  let http;
   try {
+    http = await serve(fakeMarket(), { port: 0, dataDir, stop: () => {} });
+    const base = 'http://127.0.0.1:' + http.port;
+    const pageHeaders = await fetch(base, { method: 'HEAD' });
+    assert.equal(pageHeaders.status, 200);
+    const csp = pageHeaders.headers.get('content-security-policy').split('; ');
+    assert.ok(csp.find(rule => rule.startsWith('img-src ')).includes('https://trac-systems.github.io/gibnat-satflow-assets/'));
+    assert.ok(csp.find(rule => rule.startsWith('frame-src ')).includes('https://dmt.tapalytics.xyz'));
+    assert.ok(csp.includes("script-src 'self'"));
     // Agent token through the client (with the server's proof).
     const agent = client(dataDir);
     assert.equal((await agent('GET', 'status')).running, true);
@@ -44,7 +51,7 @@ test('ticket login, session cookie, agent token, owner-only tools, host and orig
     assert.equal(await rawStatus(http.port, 'evil.example:' + http.port), 421);
     assert.equal((await fetch(base + '/api/v1/tools/status', { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: 'http://evil.example' }, body: '{}' })).status, 403);
   } finally {
-    await http.close();
+    await http?.close();
     rmSync(dataDir, { recursive: true, force: true });
   }
 });

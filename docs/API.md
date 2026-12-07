@@ -13,7 +13,7 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 |---|---|---|
 | `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, funds:{vaults:[{vaultId, address, purpose:"payout"\|"fuel", value, confirmed, state}], sats, feeCoins:{count, sats}, reserve}, config:{feeBps, feeAddress, feeXpub:boolean, seq}}` (`feeAddress` = today's fee address) |
 | `collections` | `{kind:"ordinals"\|"dmt", sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
-| `collection` | `{slug, sort:"price"\|"recent"\|"number", min?, max?, attrs?:{name:value\|[values]}, online?:true, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
+| `collection` | `{slug, sort:"price"\|"recent"\|"number"\|"rarity", min?, max?, attrs?:{name:value\|[values]}, online?:boolean, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
 | `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?}` | `{rows:[{kind, listing, price, txid?, ts}]}` |
 | `item` | `{id}` (listing id or inscription id) | `{item:Item, listing:Listing\|null, history:[{kind, price, txid, ts}]}` |
 | `search` | `{q}` | `{collections:[Collection], items:[Listing]}` (q = name, slug, inscription id or number) |
@@ -22,13 +22,15 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 | `watches` | – | `{rows:[{id, slug, below, hits}]}` |
 
 `Collection`: `{slug, name, kind, image:Art, verified:"onchain"|"curated"|"rule", floor, change24h, change, volume, sales, listed, owners?, supply?, chart:[{t, floor}]}` (`change`, `volume`, `sales` over the requested window).
-`Art`: `{type:"inscription"|"dmt", preview:"<url to an HTML preview for a sandboxed iframe>", content?:"<url>", contentType?}`
-  (ordinals: `https://ord-tw.tap-hosting.xyz/preview/<id>`; DMT: `https://dmt.tapalytics.xyz/render/<script>/<mint>`).
-`Item`: `{id, number, art:Art, collection:{slug,name}|null, attrs:[{name,value}], outpoint, value}`.
+`Art`: `{type:"inscription"|"dmt"|"image", preview:"<url>", content?:"<url>", contentType?, fallback?:"<url>"}`. The page loads `image` previews directly. Other previews and image fallbacks use a sandboxed frame.
+`Item`: `{id, number, name?, art:Art, collection:{slug,name,image?}|null, attrs:[{name,value}], outpoint, value}`. `number` is the Ord inscription number.
 `Listing`: `{id, item:Item, price, seller:{identity, online, seenSec, busy, queue}, payout, ts, own:boolean}`.
 `Holding`: `{vaultId, address, item:Item|null, outpoint|null, value, listing:Listing|null, state:"waiting"|"ready"|"listed"|"trading"|"moving", confirmed, needsRevault:{reason, error}|null}`.
 `Trade`: `{tid, side:"buy"|"sell", listing, price, fee, networkFee, state, eta?, psbt?, txid?, error?, ts}`;
   states: `funding → asking → queued → grinding → sign → signed → broadcast → confirmed`, or `failed`/`cancelled`; `payer` = the paying address (sign its inputs by address when it is a vault pay coin).
+
+Indexed GibNat items have names such as `GibNat #123045` and can be filtered with `attrs` such as `{"Jacket":"Jacket 9"}`.
+For `dmt-gibnat`, `sort:"rarity"` orders listings Mythic, Rare, Uncommon, Common, then items without a rarity. Ties use price.
 
 ## Sell
 

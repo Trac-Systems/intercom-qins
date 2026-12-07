@@ -1,5 +1,6 @@
 import { CHAIN_ENDPOINTS, INSCRIPTION_ID } from '../chain/index.js';
 import { createHttp, HttpError } from '../chain/http.js';
+import { GIBNAT_ASSETS, GIBNAT_TICKER, lookupGibnat } from './gibnat.js';
 
 const TAP_ENDPOINTS = {
   main: {
@@ -54,6 +55,15 @@ function titleFrom(metadata) {
 
 function descriptor({ slug, name, kind, verified }) {
   return { slug, name, kind, verified };
+}
+
+function dmtDescriptor(slug) {
+  const collection = { slug, name: slug.toUpperCase(), kind: 'dmt', verified: 'onchain' };
+  if (slug === GIBNAT_TICKER) {
+    collection.name = 'GibNat';
+    collection.image = { type: 'image', preview: `${GIBNAT_ASSETS}/icon.jpg` };
+  }
+  return collection;
 }
 
 async function optional(load) {
@@ -160,8 +170,23 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
 
     const script = await artistScript(deploy, mint, inscription);
     const art = script ? { type: 'dmt', preview: `${renderer}/${script}/${inscription.id}` } : ordinal;
-    const collection = { slug: mint.tick, name: mint.tick.toUpperCase(), kind: 'dmt', verified: 'onchain' };
+    const collection = dmtDescriptor(mint.tick);
+    const existing = catalog.get(collection.slug);
+    if (!existing || (!collection.image && existing.image?.type !== 'dmt' && art.type === 'dmt')) {
+      catalog.set(collection.slug, { ...collection, image: collection.image ?? art });
+    }
+
     const attrs = [{ name: 'block', value: block }];
+    const gibnat = mint.tick === GIBNAT_TICKER ? lookupGibnat(inscription.id) : null;
+    if (gibnat) {
+      for (const [name, value] of Object.entries(gibnat.traits)) attrs.push({ name, value });
+      attrs.push({ name: 'Rarity', value: gibnat.rarity }, { name: 'Traits', value: gibnat.traitCount });
+      return {
+        name: `GibNat #${gibnat.n}`, collection, attrs,
+        art: { type: 'image', preview: `${GIBNAT_ASSETS}/images/${inscription.id}.webp`, fallback: art.preview },
+      };
+    }
+
     for (const [name, value] of [
       ['element', mint.elem?.ins ?? mint.elem?.tick],
       ['pattern', mint.elem?.pat ?? mint.pat],
@@ -172,10 +197,6 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
       }
     }
 
-    const existing = catalog.get(collection.slug);
-    if (!existing || (existing.image?.type !== 'dmt' && art.type === 'dmt')) {
-      catalog.set(collection.slug, { ...collection, image: art });
-    }
     return { collection, attrs, art };
   }
 
@@ -239,7 +260,8 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
 
     const deploy = await deployment(slug);
     if (!deploy) return null;
-    const entry = { slug, name: slug.toUpperCase(), kind: 'dmt', verified: 'onchain', image: ordinalArt(deploy.ins) };
+    const collection = dmtDescriptor(slug);
+    const entry = { ...collection, image: collection.image ?? ordinalArt(deploy.ins) };
     catalog.set(slug, entry);
     return entry;
   }

@@ -176,7 +176,7 @@ function openSearch() {
       // docs: items are Item; the app returns Listing rows (item + price). Accept both.
       for (const row of r.items) {
         const it = row.item || row;
-        rows.push(h('a.sr-row', { href: `#/i/${encodeURIComponent(it.id)}`, onclick: () => m.close() }, art(it.art, { cls: 'thumb' }), h('span.t', it.collection?.name || 'Inscription', h('small', ' ' + num(it))), row.price != null ? h('span.v', btc(row.price), ' BTC') : h('span.v.mono', short(it.id, 6, 4))));
+        rows.push(h('a.sr-row', { href: `#/i/${encodeURIComponent(it.id)}`, onclick: () => m.close() }, art(it.art, { cls: 'thumb' }), h('span.t', it.name || it.collection?.name || 'Inscription', it.name ? null : h('small', ' ' + num(it))), row.price != null ? h('span.v', btc(row.price), ' BTC') : h('span.v.mono', short(it.id, 6, 4))));
       }
       mount(list, ...(rows.length ? rows : [h('p.muted.pad', 'Nothing found')]));
     } catch (e) { mount(list, h('p.err.pad', e.message)); }

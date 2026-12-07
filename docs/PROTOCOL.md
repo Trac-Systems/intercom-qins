@@ -90,6 +90,17 @@ Fee address: with `feeXpub[net]` (a BIP84 account key, xpub/zpub or tpub/vpub) t
 `m/0/<day>` under it, day = UTC days since 2026-12-01; a seller accepts the previous, current and next day's address.
 Without it, `feeAddress[net]`.
 
+### GibNat metadata
+
+qord checks GibNat membership with the TAP reader's successful mint holder and matching DMT deployment, as for other
+DMT tickers. After verification, `dmt-gibnat` mints in the bundled 5,598-item snapshot through block 965,673 get names,
+visible traits, rarity and WebP previews. Verified mints outside the snapshot keep the generic DMT attributes and preview.
+
+qord verifies the snapshot's pinned SHA-256 on startup. The archive checksum in the signed app list covers the snapshot.
+To refresh it, run `node scripts/build-gibnat.mjs <satflow-gibnats.json> <image-manifest.json>` and update the SHA-256 in the loader.
+The generated file records both input hashes and shares a table of layer values and their rarities across items.
+[GibNat Satflow Assets](https://github.com/Trac-Systems/gibnat-satflow-assets)
+
 ## Trade (sealed messages on `qord/v1/t/<recipient>`)
 
 Every trade message is `{"t":"sealed","to":"<recipient identity>","box":"<base64url crypto_box_seal of JSON>"}` inside the

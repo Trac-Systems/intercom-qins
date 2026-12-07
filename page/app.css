@@ -184,7 +184,8 @@ input.num:focus { border-color: #c5445999; }
 
 /* art */
 .art { position: relative; overflow: hidden; background: var(--surface-2); aspect-ratio: 1; width: 100%; }
-.art svg, .art iframe { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border: 0; pointer-events: none; }
+.art svg, .art iframe, .art img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border: 0; pointer-events: none; }
+.art img { object-fit: cover; }
 .art.none::after { content: ''; position: absolute; inset: 30%; border-radius: 50%; border: 2px dashed var(--border); }
 .art.thumb { width: 36px; height: 36px; border-radius: var(--r); flex: none; }
 .art.thumb.sm { width: 28px; height: 28px; }

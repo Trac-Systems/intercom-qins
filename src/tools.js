@@ -2,6 +2,7 @@
 // on their own: buys need the person's TAP Wallet signature on the page, moves need the person's approval there.
 import { randomBytes } from 'node:crypto';
 import { OTHER } from './book.js';
+import { GIBNAT_TICKER } from './collections/gibnat.js';
 
 const err = (code, message) => Object.assign(new Error(message), { code });
 const str = { type: 'string' };
@@ -12,7 +13,7 @@ const payer = obj({ address: str, publicKey: str }, ['address']);
 export const TOOLS = [
   { name: 'status', who: 'all', description: 'Market status: network, peers, selling online, listings, the app\'s BTC (vaults, fee coins), fee config.', inputSchema: obj() },
   { name: 'collections', who: 'all', description: 'Collections with floor, change, volume, sales and listed counts.', inputSchema: obj({ kind: { enum: ['ordinals', 'dmt'] }, sort: { enum: ['volume', 'floor', 'sales', 'listed', 'change'] }, window: { enum: ['24h', '7d', '30d'] }, q: str, limit: int, cursor: str }) },
-  { name: 'collection', who: 'all', description: 'One collection: listings (cheapest first by default), attribute filters, stats.', inputSchema: obj({ slug: str, sort: { enum: ['price', 'recent', 'number'] }, min: int, max: int, attrs: { type: 'object' }, online: { type: 'boolean' }, limit: int, cursor: str }, ['slug']) },
+  { name: 'collection', who: 'all', description: 'One collection: listings (cheapest first by default), attribute filters, stats.', inputSchema: obj({ slug: str, sort: { enum: ['price', 'recent', 'number', 'rarity'] }, min: int, max: int, attrs: { type: 'object' }, online: { type: 'boolean' }, limit: int, cursor: str }, ['slug']) },
   { name: 'activity', who: 'all', description: 'Recent verified sales (and listings) overall or for one collection.', inputSchema: obj({ slug: str, kind: { enum: ['sale', 'list', 'delist'] }, limit: int }) },
   { name: 'item', who: 'all', description: 'One item by listing id or inscription id: art, collection, attributes, listing, seller presence.', inputSchema: obj({ id: str }, ['id']) },
   { name: 'search', who: 'all', description: 'Find collections and items by name, slug, inscription id or number.', inputSchema: obj({ q: str }, ['q']) },
@@ -44,6 +45,11 @@ export function toolsFor(caller) {
 }
 
 const WINDOWS = { '24h': 24 * 3600_000, '7d': 7 * 24 * 3600_000, '30d': 30 * 24 * 3600_000 };
+const GIBNAT_RARITIES = ['Common', 'Uncommon', 'Rare', 'Mythic'];
+
+function rarityRank(listing) {
+  return GIBNAT_RARITIES.indexOf(listing.item?.attrs?.find(a => a.name === 'Rarity')?.value);
+}
 
 async function collectionRows(market, { kind = 'ordinals', sort = 'volume', window = '7d', q, limit = 50, cursor } = {}) {
   const groups = new Map();
@@ -51,7 +57,7 @@ async function collectionRows(market, { kind = 'ordinals', sort = 'volume', wind
     const c = l.item?.collection;
     if (!c || c.kind !== kind) continue;
     let g = groups.get(c.slug);
-    if (!g) { g = { collection: c, listings: [], art: l.item.art }; groups.set(c.slug, g); }
+    if (!g) { g = { collection: c, listings: [], art: c.image ?? l.item.art }; groups.set(c.slug, g); }
     g.listings.push(l);
   }
   for (const c of (await market.collections.known?.(kind).catch?.(() => []) ?? [])) if (!groups.has(c.slug)) groups.set(c.slug, { collection: c, listings: [], art: c.image ?? null });
@@ -85,7 +91,13 @@ async function collectionView(market, { slug, sort = 'price', min, max, attrs, o
     const want = new Set((Array.isArray(v) ? v : [v]).map(String));
     ls = ls.filter(l => (l.item?.attrs ?? []).some(a => a.name === k && want.has(String(a.value))));
   }
-  const key = { price: (a, b) => a.price - b.price, recent: (a, b) => b.ts - a.ts, number: (a, b) => (a.item?.number ?? 1e12) - (b.item?.number ?? 1e12) }[sort] ?? ((a, b) => a.price - b.price);
+  const byPrice = (a, b) => a.price - b.price;
+  const key = {
+    price: byPrice,
+    recent: (a, b) => b.ts - a.ts,
+    number: (a, b) => (a.item?.number ?? 1e12) - (b.item?.number ?? 1e12),
+    rarity: slug === GIBNAT_TICKER ? (a, b) => rarityRank(b) - rarityRank(a) || byPrice(a, b) : byPrice,
+  }[sort] ?? byPrice;
   ls.sort(key);
   const all = await collectionRows(market, { kind: ls[0]?.item?.collection?.kind ?? (slug?.startsWith('dmt-') ? 'dmt' : 'ordinals'), limit: 10_000 });
   const info = all.rows.find(r => r.slug === slug) ?? (await market.collections.info?.(slug).catch(() => null)) ?? { slug, name: slug };
@@ -100,7 +112,7 @@ async function describeItem(market, id) {
   if (described.has(id)) return described.get(id);
   const c = await market.collections.classify(id).catch(() => null);
   const meta = await market.chain.inscription(id).catch(() => null);
-  const item = { id, number: meta?.number ?? null, art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [] };
+  const item = { id, number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [] };
   if (described.size > 2000) described.clear();
   described.set(id, item);
   return item;
@@ -130,7 +142,7 @@ export async function callTool(market, caller, name, args = {}) {
       const c = await market.collections.classify(args.id).catch(() => null);
       const meta = await market.chain.inscription(args.id).catch(() => null);
       if (!meta) throw err('not_found', 'unknown item');
-      return { item: { id: args.id, number: meta.number, art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [], outpoint: meta.outpoint ?? null, value: null }, listing: null, history: [] };
+      return { item: { id: args.id, number: meta.number, ...(c?.name ? { name: c.name } : {}), art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [], outpoint: meta.outpoint ?? null, value: null }, listing: null, history: [] };
     }
     case 'search': {
       const q = String(args.q ?? '').trim();

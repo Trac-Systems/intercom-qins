@@ -65,6 +65,7 @@ export function num(item) {
 
 export function itemName(item) {
   if (!item) return '';
+  if (item.name) return item.name;
   const base = item.collection?.name || 'Inscription';
   return item.number != null ? `${base} #${Number(item.number).toLocaleString('en-US')}` : `${base} ${short(item.id, 6, 4)}`;
 }

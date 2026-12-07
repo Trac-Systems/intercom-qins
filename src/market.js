@@ -671,7 +671,7 @@ export class Market extends EventEmitter {
       if (row.items.length) {
         const c = await this.collections.classify(row.items[0]).catch(() => null);
         const meta = await this.chain.inscription(row.items[0]).catch(() => null);
-        item = { id: row.items[0], number: meta?.number ?? null, art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [],
+        item = { id: row.items[0], number: meta?.number ?? null, ...(c?.name ? { name: c.name } : {}), art: c?.art ?? null, collection: c?.collection ?? OTHER, attrs: c?.attrs ?? [],
           outpoint: row.coin ? `${row.coin.txid}:${row.coin.vout}` : null, value: row.coin?.value ?? null, count: row.items.length };
       }
       const holding = { vaultId: v.vaultId, address: v.address, item, outpoint: item?.outpoint ?? null, value: row.coin?.value ?? null,
