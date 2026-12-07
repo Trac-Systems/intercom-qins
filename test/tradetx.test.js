@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as bitcoin from 'bitcoinjs-lib';
 import ecc from '@bitcoinerlab/secp256k1';
 import { PinLock, LEVELS, search, jsFilter, Tx, hex } from '@qord/vault-core';
-import { buildTrade, toPsbt, checkSkeleton, checkBuyerSigned, finalTx, scriptType } from '../src/tradetx.js';
+import { buildTrade, toPsbt, checkSkeleton, checkBuyerSigned, finalTx, scriptType, MIN_KEEP } from '../src/tradetx.js';
+import { validList } from '../src/book.js';
 
 const net = 'test', network = bitcoin.networks.testnet;
 const priv = n => Buffer.from(n.toString(16).padStart(64, '0'), 'hex');
@@ -62,3 +63,28 @@ for (const kind of ['p2wpkh', 'p2tr']) {
     assert.equal(scriptType(coins[0].script), kind);
   });
 }
+
+test('items on 330-sat postage (the usual ordinal and DMT postage) can be listed and traded', () => {
+  const network = bitcoin.networks.testnet;
+  const lock = PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4);
+  const pay = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 3), true)), network });
+  const payout = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 4), true)), network }).address;
+  const coins = [{ txid: 'aa'.repeat(32), vout: 1, value: 300000, script: pay.output.toString('hex') }];
+  const vault = { txid: 'bb'.repeat(32), vout: 0, value: 330, witnessBytes: lock.witnessWeight() };
+  const base = { net: 'test', vault, coins, payout, price: 100000, feeBps: 150, feeAddress: payout, change: pay.address, feerate: 3, keep: 330 };
+  // To a vault address (P2WSH): 330 alone is enough; with the fee reserve the item carries 330 + 15,000.
+  assert.equal(Number(buildTrade({ ...base, to: lock.address('test'), reserve: 0 }).tx.outputs[0].value), 330);
+  assert.equal(Number(buildTrade({ ...base, to: lock.address('test'), reserve: 15000 }).tx.outputs[0].value), 15330);
+  // A legacy address needs 546: refused without a reserve instead of building a non-standard output.
+  const legacy = bitcoin.payments.p2pkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 5), true)), network }).address;
+  assert.throws(() => buildTrade({ ...base, to: legacy, reserve: 0 }), { code: 'invalid_argument' });
+  assert.throws(() => buildTrade({ ...base, to: lock.address('test'), keep: MIN_KEEP - 1, reserve: 0 }), { code: 'invalid_argument' });
+  // The listing message with keep 330 passes the book check (it failed before, so no app ever showed it).
+  const m = { t: 'list', v: 1, net: 'test', outpoint: 'bb'.repeat(32) + ':0', value: 330, keep: 330, address: lock.address('test'), price: 100000,
+    payout, items: [{ id: 'cc'.repeat(32) + 'i0', n: 5 }], collection: 'dmt-gibnat', proof: {}, lockSig: 'ab', ts: 1, seq: 1 };
+  m.id = createHashId(m.outpoint);
+  assert.equal(validList(m, 'test'), true);
+  assert.equal(validList({ ...m, keep: 329 }, 'test'), false);
+});
+
+import { listingId as createHashId } from '../src/book.js';

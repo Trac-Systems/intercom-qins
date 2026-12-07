@@ -2,6 +2,7 @@
 // vault-key signature, the coin on chain with exactly the announced items), with seller presence from heartbeats.
 import { createHash } from 'node:crypto';
 import { verifyListingProof, verifyListingSig } from '@qord/vault-core';
+import { MIN_KEEP } from './tradetx.js';
 
 export const HB_EVERY = 60_000;
 export const ONLINE_FOR = 180_000;
@@ -23,7 +24,7 @@ const int = (v, min = 0, max = 21e14) => Number.isSafeInteger(v) && v >= min && 
 export function validList(m, net) {
   return m && m.t === 'list' && m.v === 1 && m.net === net && typeof m.outpoint === 'string' && outpointRe.test(m.outpoint) &&
     m.id === listingId(m.outpoint) && int(m.value, 1) && typeof m.address === 'string' && m.address.length < 100 &&
-    int(m.price, 546) && int(m.keep, 546, m.value) && typeof m.payout === 'string' && m.payout.length < 100 && Array.isArray(m.items) && m.items.length >= 1 &&
+    int(m.price, 546) && int(m.keep, MIN_KEEP, m.value) && typeof m.payout === 'string' && m.payout.length < 100 && Array.isArray(m.items) && m.items.length >= 1 &&
     m.items.length <= 50 && m.items.every(i => i && typeof i.id === 'string' && inscRe.test(i.id) && (i.n === undefined || int(i.n, -1e9, 1e10))) &&
     (m.collection === null || m.collection === undefined || (typeof m.collection === 'string' && m.collection.length <= 80)) &&
     m.proof && typeof m.lockSig === 'string' && m.lockSig.length <= 160 && int(m.ts, 1) && int(m.seq, 0, 1e12);

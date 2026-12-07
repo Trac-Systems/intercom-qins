@@ -8,6 +8,18 @@ import { Tx, fromHex, hex } from '@qord/vault-core';
 bitcoin.initEccLib(ecc);
 
 export const DUST = 546;
+// Item postage (`keep`) can be as small as 330 sats: the usual postage of ordinals and DMT items (taproot dust).
+// 546 here made every such item unlistable (the listing failed our own check and every other app's).
+export const MIN_KEEP = 330;
+/** Smallest standard output for a script (Bitcoin Core dust at 3 sat/vB). */
+export function dustFor(script) {
+  switch (scriptType(script)) {
+    case 'p2wpkh': return 294;
+    case 'p2tr': case 'p2wsh': return 330;
+    case 'p2sh': return 540;
+    default: return DUST;
+  }
+}
 export const MAX_RESERVE = 1_000_000;
 export const BUYER_SEQUENCE = 0xfffffffd;
 
@@ -52,13 +64,15 @@ export function buildTrade({ net, vault, coins, to, payout, price, feeBps, feeAd
   if (!Number.isSafeInteger(price) || price < DUST) throw Object.assign(new Error('price below dust'), { code: 'invalid_argument' });
   if (!(feerate >= 1 && feerate <= 2000)) throw Object.assign(new Error('fee rate out of range'), { code: 'invalid_argument' });
   if (!coins.length || coins.length > 20) throw Object.assign(new Error('1 to 20 coins'), { code: 'bad_coins' });
-  if (!Number.isSafeInteger(keep) || keep < DUST || keep > vault.value) throw Object.assign(new Error('bad item postage'), { code: 'invalid_argument' });
+  if (!Number.isSafeInteger(keep) || keep < MIN_KEEP || keep > vault.value) throw Object.assign(new Error('bad item postage'), { code: 'invalid_argument' });
   if (!Number.isSafeInteger(reserve) || reserve < 0 || reserve > MAX_RESERVE) throw Object.assign(new Error('bad fee reserve'), { code: 'invalid_argument' });
   const fee = feeFor(price, feeBps);
   // The item output: the item's own sats (`keep`) plus the fee reserve the buyer adds for later moves. The seller's
   // payout: the price plus whatever the vault coin carried beyond the item's sats (its own reserve).
+  const toScript = addressScript(to, net);
+  if (keep + reserve < dustFor(toScript)) throw Object.assign(new Error('the item output would be below dust for that address: add a fee reserve'), { code: 'invalid_argument' });
   const outs = [
-    { script: addressScript(to, net), value: keep + reserve },
+    { script: toScript, value: keep + reserve },
     { script: addressScript(payout, net), value: price + vault.value - keep },
   ];
   if (fee >= DUST) outs.push({ script: addressScript(feeAddress, net), value: fee });

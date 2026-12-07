@@ -54,7 +54,9 @@ for the duration of a take and leaves it after.
 - `lockSig` is ECDSA (low s, DER, no hash type byte) by that pub over sha256(`"qord/list/v1\n"` + canonical JSON of the
   message without `lockSig`). It proves the announcer holds the vault's ordinary key, so nobody can relist someone
   else's vault. Canonical JSON = keys sorted, no spaces.
-- `keep`: the item's own sats, the first `keep` sats of the coin (at least 546, past the last inscription's offset).
+- `keep`: the item's own sats, the first `keep` sats of the coin (at least 330, the usual ordinal postage, and past the
+  last inscription's offset). The trade's item output (`keep` + the buyer's reserve) must be standard for the buyer's `to`
+  address (546 for legacy addresses).
   The coin's sats beyond `keep` are the seller's fee reserve and go back to the seller in a sale.
 - `payout` is a fresh address for every listing (an address that never received anything).
 - A buyer's app shows a listing only after checking on chain (cached): the outpoint is unspent, pays `address` with
