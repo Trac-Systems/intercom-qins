@@ -124,7 +124,7 @@ export async function callTool(market, caller, name, args = {}) {
     case 'reprice': return market.reprice(args);
     case 'delist': return market.delist(args);
     case 'move_out': {
-      if (page) return market.moveOut(args);
+      if (page) return market.startMove(args);
       const id = randomBytes(8).toString('hex');
       market.vaults.row(args.vaultId);
       market.approvals.set(id, { id, kind: 'move_out', args: { vaultId: args.vaultId, to: args.to }, by: caller.id ?? caller.kind, ts: Date.now() });
@@ -140,7 +140,7 @@ export async function callTool(market, caller, name, args = {}) {
       market.approvals.delete(args.id);
       market.changed('approvals');
       if (args.reject) return { rejected: true };
-      if (a.kind === 'move_out') return market.moveOut(a.args);
+      if (a.kind === 'move_out') return market.startMove(a.args);
       throw err('invalid_argument', 'unknown request kind');
     }
     case 'quote': return market.quote(args);

@@ -263,6 +263,17 @@ export class Market extends EventEmitter {
 
   #reserveTarget() { const r = this.#load('settings.json', {}).reserve; return int(r, 0, MAX_RESERVE) ? r : RESERVE; }
 
+  /** For tools: starts a move and answers within seconds. Early refusals (fuel_needed, bad address…) are thrown; a move
+   * that runs on (search, fee coins first) answers {moving:true}; its txid or error appears on the vault (my_items/status). */
+  async startMove(args) {
+    const run = this.moveOut(args);
+    const early = await Promise.race([run.then(r => ({ done: r }), e => ({ error: e })), new Promise(r => setTimeout(() => r(null), 5000).unref())]);
+    if (early?.error) throw early.error;
+    if (early?.done) return early.done;
+    run.catch(() => {});
+    return { moving: true, vaultId: args.vaultId };
+  }
+
   /** Spend a vault: the item (or the BTC) to `to`. Returns {txid, feeFrom}. */
   async moveOut({ vaultId, to, relist = null }) {
     const row = this.vaults.row(vaultId);
@@ -291,7 +302,7 @@ export class Market extends EventEmitter {
       change = this.feeCoins.fresh();
     }
     if (row.listing) this.delist({ listingId: row.listing.id });
-    this.vaults.update(row.id, { state: 'moving' });
+    this.vaults.update(row.id, { state: 'moving', moveError: null });
     this.changed('vaults');
     try {
       const tx = new Tx();
@@ -329,7 +340,7 @@ export class Market extends EventEmitter {
       return { txid, feeFrom };
     } catch (error) {
       if (feeCoin) { this.feeCoins.release(feeCoin.address); this.feeCoins.drop(change.address); }
-      this.vaults.update(row.id, { state: 'ready' });
+      this.vaults.update(row.id, { state: 'ready', moveError: { code: error.code ?? 'failed', message: error.message, ts: Date.now() } });
       this.changed('vaults');
       throw error;
     }
@@ -637,7 +648,7 @@ export class Market extends EventEmitter {
   /** The app's BTC: vaults (sale payouts, fuel) and fee coins. */
   funds() {
     const vaults = this.vaults.rows().filter(r => BTC_PURPOSES.has(r.purpose) && r.coin && ['ready', 'moving'].includes(r.state))
-      .map(r => ({ vaultId: r.id, address: r.address, purpose: r.purpose, value: r.coin.value, confirmed: !!r.coin.confirmed, state: r.state }));
+      .map(r => ({ vaultId: r.id, address: r.address, purpose: r.purpose, value: r.coin.value, confirmed: !!r.coin.confirmed, state: r.state, moveError: r.moveError ?? null }));
     return { vaults, sats: vaults.reduce((a, v) => a + v.value, 0), feeCoins: this.feeCoins.stats(), reserve: this.#reserveTarget() };
   }
 
@@ -662,7 +673,8 @@ export class Market extends EventEmitter {
       }
       const holding = { vaultId: v.vaultId, address: v.address, item, outpoint: item?.outpoint ?? null, value: row.coin?.value ?? null,
         listing: row.listing ? this.#ownListingView(row) : null, state: row.state, confirmed: !!row.coin?.confirmed,
-        needsRevault: row.needsRevault ? { reason: row.needsRevault.reason, error: row.needsRevault.error ?? null } : null };
+        needsRevault: row.needsRevault ? { reason: row.needsRevault.reason, error: row.needsRevault.error ?? null } : null,
+        moveError: row.moveError ?? null, movedBy: row.state === 'spent' ? row.spentBy : null };
       if (row.state === 'waiting') { if (Date.now() - row.created < 24 * 3600_000) out.incoming.push(holding); }
       else if (row.state === 'moving') out.moving.push(holding);
       else if (row.state === 'listed' || row.state === 'trading') out.listed.push(holding);

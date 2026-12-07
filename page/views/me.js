@@ -95,6 +95,7 @@ export function render(root) {
       mount(secReady, head('Ready to sell', r.ready.length),
         r.ready.length ? h('div.mgrid', r.ready.map((x) => itemCard(x.item, x.needsRevault
           ? h('small.warntext', { tip: x.needsRevault.error || x.needsRevault.reason }, 'Being re-secured')
+          : x.moveError ? h('small.warntext', { tip: x.moveError.message }, 'Move did not go through')
           : h('small.dim', 'In the market'), [
           h('button.btn.pri.xs', { type: 'button', onclick: () => listDialog(x) }, icon('tag', 's'), 'List'),
           h('button.btn.sec.xs', { type: 'button', onclick: () => moveOutDialog(x) }, 'Move out'),
