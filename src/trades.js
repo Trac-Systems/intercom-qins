@@ -302,7 +302,11 @@ export class BuyerDesk {
 
   /** Coins of the payer that can pay `need` sats, largest first, skipping coins already promised to other takes. */
   async pickCoins(payer, need, { exclude = new Set() } = {}) {
-    const coins = (await this.ctx.chain.cleanCoins(payer.address)).filter(c => !exclude.has(`${c.txid}:${c.vout}`)).sort((a, b) => b.value - a.value);
+    const usable = list => list.filter(c => !exclude.has(`${c.txid}:${c.vout}`));
+    // Largest first: stop checking once the clean coins found so far pay `need`.
+    const coins = usable(await this.ctx.chain.cleanCoins(payer.address, {
+      enough: ({ clean }) => usable(clean).reduce((sum, c) => sum + c.value, 0) >= need,
+    })).sort((a, b) => b.value - a.value);
     const script = Buffer.from(bitcoin.address.toOutputScript(payer.address, networkOf(this.ctx.net))).toString('hex');
     if (!['p2tr', 'p2wpkh', 'p2sh'].includes(scriptType(script))) throw err('bad_coins', 'pay from a Taproot or SegWit address');
     const out = []; let sum = 0;

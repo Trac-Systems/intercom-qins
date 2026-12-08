@@ -327,3 +327,30 @@ test('BTC/USD is the median of the public sources that answer', async () => {
   const none = createChain({ fetch: async () => new Response('', { status: 500 }) });
   assert.equal(await none.btcUsd(), null);
 });
+
+test('a wallet full of inscriptions costs one lookup when its largest coin pays, and every verdict is remembered', async () => {
+  const address = parent.address;
+  const calls = [];
+  const big = 'b'.repeat(64);
+  const inscribed = Array.from({ length: 40 }, (_, i) => i.toString(16).padStart(64, 'c'));
+  const utxo = (txid, value) => ({ txid, vout: 0, value, status: { confirmed: true, block_height: 881332 } });
+  const withoutAssets = { ...fixtureCoin, inscriptions: [], address };
+  const routes = new Map([
+    [`${electrs}/address/${address}/utxo`, () => Response.json([...inscribed.map(txid => utxo(txid, 546)), utxo(big, 250_000)])],
+    [`${ord}/output/${big}:0`, () => Response.json({ ...withoutAssets, value: 250_000, outpoint: `${big}:0` })],
+    ...inscribed.map(txid => [`${ord}/output/${txid}:0`, () => Response.json({ ...withoutAssets, value: 546, inscriptions: [txid + 'i0'], outpoint: `${txid}:0` })]),
+  ]);
+  const chain = createChain({ fetch: fixtureFetch(routes, calls) });
+  const lookups = () => calls.filter(({ url }) => url.startsWith(`${ord}/output/`)).length;
+  const pays = need => ({ clean }) => clean.reduce((sum, c) => sum + c.value, 0) >= need;
+  const first = await chain.cleanCoins(address, { enough: pays(100_000) });
+  assert.deepEqual(first.map(c => c.txid), [big]);
+  assert.ok(lookups() <= 4, 'largest coins first, one batch: ' + lookups());
+  // Without a stop, every coin is checked once; afterwards nothing is asked again.
+  const all = await chain.cleanCoins(address);
+  assert.deepEqual(all.map(c => c.txid), [big]);
+  const counted = lookups();
+  assert.ok(counted >= 41 - 4 && counted <= 41, 'each coin at most once: ' + counted);
+  await chain.cleanCoins(address);
+  assert.equal(lookups(), counted, 'clean and inscribed verdicts are remembered');
+});

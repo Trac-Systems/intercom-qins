@@ -23,7 +23,19 @@ export function fakeChain(net = 'test') {
     confirmAll() { for (const c of coins.values()) c.confirmed = true; for (const t of txs.values()) t.status.confirmed = true; },
     async tip() { return 800_000; },
     async utxos(address) { return [...coins.values()].filter(c => c.address === address && !c.spent).map(c => ({ txid: c.txid, vout: c.vout, value: c.value, confirmed: c.confirmed, height: c.confirmed ? 1 : 0 })); },
-    async cleanCoins(address) { return (await api.utxos(address)).filter(c => c.confirmed && !coins.get(`${c.txid}:${c.vout}`).ids.length); },
+    async cleanCoins(address, { enough } = {}) {
+      const all = (await api.utxos(address)).filter(c => c.confirmed).sort((a, b) => b.value - a.value);
+      const clean = [];
+      let rest = all.reduce((sum, c) => sum + c.value, 0);
+      api.outputChecks = api.outputChecks ?? 0;
+      for (const [i, c] of all.entries()) {
+        api.outputChecks++;
+        rest -= c.value;
+        if (!coins.get(`${c.txid}:${c.vout}`).ids.length) clean.push(c);
+        if (enough?.({ clean, next: all[i + 1]?.value ?? 0, rest, pending: all.slice(i + 1) })) break;
+      }
+      return clean;
+    },
     async outspend(txid, vout) { const c = coins.get(`${txid}:${vout}`); return c?.spent ? { spent: true, txid: c.spentBy, confirmed: true } : { spent: false }; },
     async tx(txid) { return txs.get(txid) ?? null; },
     async txStatus(txid) { return txs.get(txid)?.status ?? null; },

@@ -359,21 +359,47 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
     });
   }
 
-  async function cleanCoins(address) {
-    const coins = (await utxos(address)).filter((coin) => coin.confirmed);
-    const checked = await Promise.all(coins.map(async (coin) => {
-      let result;
-      try {
-        result = await ordOutput(ord, `${coin.txid}:${coin.vout}`);
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 404) return null;
-        throw error;
-      }
-      if (!result || result.spent || result.address !== address || result.value !== coin.value ||
-          result.runes !== false || result.inscriptions.length) return null;
-      return { ...coin, script: result.script };
-    }));
-    return checked.filter(Boolean);
+  // What a confirmed output carries never changes: remember each one's verdict (clean with its script, or not).
+  // Only definite answers are kept; an output the index has not reached yet is asked again next time.
+  const verdicts = new Map();
+  const VERDICTS = 100_000;
+
+  async function cleanVerdict(address, coin) {
+    const outpoint = `${coin.txid}:${coin.vout}`;
+    const known = verdicts.get(outpoint);
+    if (known && known.address === address && known.value === coin.value) return known.script;
+    let result;
+    try {
+      result = await ordOutput(ord, outpoint);
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return null;
+      throw error;
+    }
+    if (!result || result.spent) return null;
+    const clean = result.address === address && result.value === coin.value && result.runes === false && !result.inscriptions.length;
+    if (verdicts.size >= VERDICTS) verdicts.delete(verdicts.keys().next().value);
+    verdicts.set(outpoint, { address, value: coin.value, script: clean ? result.script : null });
+    return clean ? result.script : null;
+  }
+
+  /**
+   * Confirmed coins at the address that carry no inscription or rune, largest first. With `enough`, the coins are
+   * checked largest first, four at a time, and checking stops once enough({ clean, next, rest }) says the answer is
+   * settled (clean: the clean coins so far; next: the value of the next unchecked coin, 0 if none; rest: the value of
+   * all unchecked coins; pending: the unchecked coins, largest first). A wallet with hundreds of inscriptions then costs one or two lookups, not hundreds.
+   */
+  async function cleanCoins(address, { enough } = {}) {
+    const coins = (await utxos(address)).filter((coin) => coin.confirmed).sort((a, b) => b.value - a.value);
+    const clean = [];
+    let rest = coins.reduce((sum, coin) => sum + coin.value, 0);
+    for (let i = 0; i < coins.length; i += 4) {
+      const batch = coins.slice(i, i + 4);
+      const scripts = await Promise.all(batch.map((coin) => cleanVerdict(address, coin)));
+      batch.forEach((coin, j) => { if (scripts[j]) clean.push({ ...coin, script: scripts[j] }); });
+      for (const coin of batch) rest -= coin.value;
+      if (enough?.({ clean, next: coins[i + 4]?.value ?? 0, rest, pending: coins.slice(i + 4) })) break;
+    }
+    return clean;
   }
 
   async function alternate(base, load) {

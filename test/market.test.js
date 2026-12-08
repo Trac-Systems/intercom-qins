@@ -45,8 +45,24 @@ test('a full trade between two apps over a memory swarm', { timeout: 90_000 }, a
     const d = Buffer.alloc(32, 9), pub = Buffer.from(ecc.pointFromScalar(d, true));
     const pay = bitcoin.payments.p2wpkh({ pubkey: pub, network: bitcoin.networks.testnet });
     chain.fund(pay.address, 400_000);
+    // A TAP Wallet full of mints: hundreds of inscription coins next to the plain BTC. The quote checks the largest
+    // coin first and stops (it took minutes when every coin was looked up).
+    for (let i = 0; i < 300; i++) chain.fund(pay.address, 546, [i.toString(16).padStart(64, 'd') + 'i0']);
+    chain.outputChecks = 0;
     const q = await B.market.quote({ listingIds: [listing.id], payer: { address: pay.address } });
     assert.equal(q.fee, 1500); assert.ok(q.coinsOk);
+    assert.equal(chain.outputChecks, 1, 'one coin looked at, not 301');
+    // Short of BTC: the answer (no coin pays, not enough for a split) is still right, without a lookup per mint.
+    chain.outputChecks = 0;
+    const big = await B.market.quote({ listingIds: [listing.id], payer: { address: pay.address }, feerate: 2, reserve: 15_000 });
+    assert.ok(big.coinsOk);
+    const poor = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 13), true)), network: bitcoin.networks.testnet });
+    chain.fund(poor.address, 50_000);
+    for (let i = 0; i < 300; i++) chain.fund(poor.address, 546, [i.toString(16).padStart(64, 'e') + 'i0']);
+    chain.outputChecks = 0;
+    const short = await B.market.quote({ listingIds: [listing.id], payer: { address: poor.address } });
+    assert.equal(short.coinsOk, false); assert.equal(short.needsSplit, false);
+    assert.ok(chain.outputChecks <= 2, 'settled after the largest coins: ' + chain.outputChecks);
     const { trade } = await B.market.buy({ listingId: listing.id, payer: { address: pay.address, publicKey: pub.toString('hex') }, to: 'market' });
     await until(() => B.market.buyer.get(trade.tid).state === 'sign', 'psbt to sign', 60_000);
     const view = B.market.buyer.view(B.market.buyer.get(trade.tid));

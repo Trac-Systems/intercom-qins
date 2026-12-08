@@ -17,6 +17,8 @@ import { readJson, writeJson } from './files.js';
 import { planFreeUp } from './freeup.js';
 import { MAX_SOURCES } from './collections/external.js';
 
+// The largest common inscription postage; coins up to this size are treated as likely inscriptions in quotes.
+const POSTAGE_MAX = 10_000;
 const GREET_EVERY = 2 * 60_000;
 export const DEFAULT_CONFIG = Object.freeze({
   t: 'config', v: 1, seq: 0, feeBps: 150,
@@ -579,17 +581,31 @@ export class Market extends EventEmitter {
     let price = 0, fee = 0, networkFee = 0;
     for (const l of rows) { const c = this.#tradeCost(l.price, feerate, script, 1); price += c.price; fee += c.fee; networkFee += c.networkFee; }
     const reserves = reserve * rows.length;
-    const coins = await this.chain.cleanCoins(payer.address);
-    const sorted = coins.map(c => c.value).sort((a, b) => b - a);
     const needs = rows.map(l => { const c = this.#tradeCost(l.price, feerate, script, 1); return c.price + c.fee + c.networkFee + reserve; }).sort((a, b) => b - a);
-    const coinsOk = needs.every((n, i) => (sorted[i] ?? 0) >= n);
     const total = price + fee + networkFee + reserves;
-    const needsSplit = !coinsOk && sorted.reduce((a, b) => a + b, 0) >= total + 1000 * rows.length;
+    const target = total + 1000 * rows.length;
+    const values = list => list.map(c => c.value).sort((a, b) => b - a);
+    const covers = list => needs.every((n, i) => (values(list)[i] ?? 0) >= n);
+    // Largest coins first; stop as soon as they pay each listing, or once no unchecked coin could pay one alone and
+    // the split question (enough BTC in total?) is settled either way.
+    // Coins of inscription size (10,000 sats or less) are nearly all mints and inscriptions: they do not keep the split
+    // question open, or a wallet of mints would still cost a lookup per mint.
+    const coins = await this.chain.cleanCoins(payer.address, { enough: ({ clean, next, pending }) => {
+      if (covers(clean)) return true;
+      if (next >= (needs.at(-1) ?? 0)) return false;
+      const sum = clean.reduce((a, c) => a + c.value, 0);
+      const open = pending.reduce((a, c) => a + (c.value > POSTAGE_MAX ? c.value : 0), 0);
+      return sum >= target || sum + open < target;
+    } });
+    const sorted = values(coins);
+    const coinsOk = covers(coins);
+    const needsSplit = !coinsOk && sorted.reduce((a, b) => a + b, 0) >= target;
     // freeUp: plain BTC alone does not pay, but together with the inscriptions marked spendable in TAP Wallet it does.
     let freeUp = false;
     if (!coinsOk && !needsSplit && coinType !== 'p2wpkh' && Array.isArray(marked) && marked.length && needs.length) {
       const own = await this.#markedCoins(payer, marked);
-      const plain = coins.filter(c => !this.buyer.busyCoins().has(`${c.txid}:${c.vout}`)).map(c => ({ ...c, script: c.script ?? script }));
+      // Freeing inscriptions can use every plain coin: check the rest too (each answer is remembered).
+      const plain = (await this.chain.cleanCoins(payer.address)).filter(c => !this.buyer.busyCoins().has(`${c.txid}:${c.vout}`)).map(c => ({ ...c, script: c.script ?? script }));
       freeUp = !!planFreeUp({ script, marked: own, plain, amounts: needs, feerate });
     }
     return { total, price, fee, networkFee, reserve: reserves, feerate, amounts: needs, coinsOk, needsSplit, freeUp, missing: rows.length !== listingIds.length,
