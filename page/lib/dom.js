@@ -69,6 +69,7 @@ export function mount(el, ...kids) {
 // nodes show again (same data-art key) into the new nodes, then removes the old nodes.
 const canMove = typeof Element !== 'undefined' && typeof Element.prototype.moveBefore === 'function';
 export function keepArt(oldNodes, newNodes) {
+  const moved = new Set();   // an old preview that was itself one of the old nodes now lives on: do not remove it
   if (canMove) {
     const pool = new Map();
     for (const n of oldNodes) {
@@ -83,11 +84,11 @@ export function keepArt(oldNodes, newNodes) {
       for (const a of n.matches('[data-art]') ? [n] : n.querySelectorAll('[data-art]')) {
         const old = pool.get(a.dataset.art)?.shift();
         if (!old) continue;
-        try { a.parentNode.moveBefore(old, a); a.remove(); } catch { /* keep the fresh one */ }
+        try { a.parentNode.moveBefore(old, a); a.remove(); moved.add(old); } catch { /* keep the fresh one */ }
       }
     }
   }
-  for (const n of oldNodes) n.remove();
+  for (const n of oldNodes) if (!moved.has(n)) n.remove();
 }
 
 /** Like mount, but previews that stay keep running (no reload, no flicker). */
