@@ -132,3 +132,17 @@ test('compacts before a JSONL file grows past its size cap', (t) => {
   assert.ok(statSync(file).size < 1_024);
   assert.deepEqual(stats.activity().map(({ listing }) => listing), ['b', 'a']);
 });
+
+test('a sale first recorded without its collection takes the collection when it is known, also after a restart', (t) => {
+  const { stats, dataDir } = setup(t);
+  const first = { ...sale('b', 10_000, now - 1, null), item: 'ab'.repeat(32) + 'i0' };
+  assert.equal(stats.recordSale(first), true);
+  assert.deepEqual(stats.activity({ slug: 'dmt-gibnat' }), []);
+  assert.equal(stats.recordSale({ ...first, slug: 'dmt-gibnat' }), true, 'the collection replaces the empty one');
+  assert.equal(stats.recordSale({ ...first, slug: 'other' }), false, 'a known collection is not replaced');
+  assert.equal(stats.activity({ slug: 'dmt-gibnat' }).length, 1);
+  assert.equal(stats.activity({ item: first.item }).length, 1, 'still one sale for the item');
+  const reopened = createStats({ dataDir });
+  assert.deepEqual(reopened.activity({ item: first.item }).map(r => r.slug), ['dmt-gibnat']);
+  assert.equal(reopened.summary('dmt-gibnat', '24h').sales, 1);
+});

@@ -139,6 +139,18 @@ export class Market extends EventEmitter {
     every(5 * 60_000, async () => { if (await this.feeCoins.refresh()) this.changed('vaults'); await this.#topUpFuel(); });
     setTimeout(() => { this.#heartbeat(); this.#announceAll(); this.vaults.refresh().then(c => c.length && this.changed('vaults')).catch(() => {}); }, 2000).unref();
     this.#refreshPrice().catch(() => {});
+    setTimeout(() => this.#repairSales().catch(e => this.log(`sales: ${e.message}`)), 10_000).unref();
+  }
+
+  /** Sales recorded without a collection (before 0.1.16 the seller used the listing's, empty for some items): look the
+   * item up once and record the collection, so the sale counts in that collection's activity and volume. */
+  async #repairSales() {
+    for (const s of this.stats?.activity({ limit: 10_000 }) ?? []) {
+      if (s.slug !== null || !s.item || this.closed) continue;
+      const c = await this.collections.classify(s.item).catch(() => null);
+      if (c?.collection?.slug) this.stats.recordSale({ slug: c.collection.slug, listingId: s.listing, price: s.price, txid: s.txid, ts: s.ts, item: s.item });
+    }
+    this.changed('activity');
   }
 
   /** BTC/USD for the page (mainnet only; testnet coins have no price). */
@@ -257,7 +269,10 @@ export class Market extends EventEmitter {
     if (row.lastPayout && !used.includes(row.lastPayout)) this.#store('payouts.json', [...used, row.lastPayout].slice(-20_000));
     this.sold.push(m); this.sold = this.sold.slice(-200); this.#store('sold.json', this.sold);
     this.#bookSend(m);
-    this.stats?.recordSale({ slug: row.listing?.collection ?? null, listingId: m.id, price: take.price, txid, ts: m.ts, item: row.items[0] });
+    // The collection as it is now (a listing made before its collection was known carries none).
+    const record = slug => this.stats?.recordSale({ slug, listingId: m.id, price: take.price, txid, ts: m.ts, item: row.items[0] });
+    record(row.listing?.collection ?? null);
+    this.collections.classify(row.items[0]).then(c => { if (c?.collection?.slug) { record(c.collection.slug); this.changed('activity'); } }).catch(() => {});
     this.changed('vaults');
   }
 

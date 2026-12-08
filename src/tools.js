@@ -146,7 +146,8 @@ export async function callTool(market, caller, name, args = {}) {
       const c = await market.collections.classify(args.id).catch(() => null);
       const meta = await market.chain.inscription(args.id).catch(() => null);
       if (!meta) throw err('not_found', 'unknown item');
-      return { item: { id: args.id, number: meta.number, ...(c?.name ? { name: c.name } : {}), ...(c?.rank ? { rank: c.rank, of: c.of } : {}), art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [], outpoint: meta.outpoint ?? null, value: null }, listing: null, history: [] };
+      return { item: { id: args.id, number: meta.number, ...(c?.name ? { name: c.name } : {}), ...(c?.rank ? { rank: c.rank, of: c.of } : {}), art: c?.art ?? null, collection: c?.collection ?? null, attrs: c?.attrs ?? [], outpoint: meta.outpoint ?? null, value: null }, listing: null,
+        history: market.stats?.activity({ item: args.id, limit: 20 }) ?? [] };
     }
     case 'search': {
       const q = String(args.q ?? '').trim();

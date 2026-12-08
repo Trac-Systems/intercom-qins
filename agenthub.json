@@ -2,7 +2,7 @@
   "spec": 1,
   "id": "intercom-qord",
   "name": "Qord",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Quantum ordinals: trade ordinals and DMT collectibles peer to peer between quantum-safe vaults",
   "toolPrefix": "qord",
   "icon": "page/logo.svg",

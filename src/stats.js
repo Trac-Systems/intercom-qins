@@ -30,7 +30,8 @@ function fileInfo(file) {
   }
 }
 
-function createJournal(file, keyFor, timeFor, validate) {
+// better(old, row): a later record with the same key replaces the earlier one (a sale first seen without its collection).
+function createJournal(file, keyFor, timeFor, validate, better = () => false) {
   let stamp;
   let bytes = 0;
   let maintenanceHour = -1;
@@ -84,7 +85,9 @@ function createJournal(file, keyFor, timeFor, validate) {
           // A process interrupted during append may leave an incomplete line.
           continue;
         }
-        if (validate(row) && !loaded.has(keyFor(row))) loaded.set(keyFor(row), row);
+        if (!validate(row)) continue;
+        const old = loaded.get(keyFor(row));
+        if (!old || better(old, row)) loaded.set(keyFor(row), row);
       }
       rows = loaded;
       endsWithNewline = content.length === 0 || content.endsWith('\n');
@@ -101,7 +104,9 @@ function createJournal(file, keyFor, timeFor, validate) {
   function add(row, now) {
     refresh(now);
     const key = keyFor(row);
-    if (rows.has(key) || timeFor(row) < now - RETENTION) return false;
+    const old = rows.get(key);
+    if ((old && !better(old, row)) || timeFor(row) < now - RETENTION) return false;
+    if (old) rows.delete(key);
     const line = (endsWithNewline ? '' : '\n') + lineFor(row);
     const size = Buffer.byteLength(line);
     if (bytes + size > JOURNAL_LIMIT) {
@@ -132,7 +137,8 @@ function createJournal(file, keyFor, timeFor, validate) {
 export function createStats({ dataDir }) {
   const directory = resolve(dataDir);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const salesLog = createJournal(join(directory, 'sales.jsonl'), saleKey, (row) => row.ts, saleRow);
+  const salesLog = createJournal(join(directory, 'sales.jsonl'), saleKey, (row) => row.ts, saleRow,
+    (old, row) => old.slug === null && row.slug !== null);
   const floorsLog = createJournal(join(directory, 'floors.jsonl'), floorKey, (row) => row.t, floorRow);
 
   function recordSale({ slug = null, listingId, price, txid, ts = Date.now(), item }) {

@@ -67,6 +67,12 @@ test('a full trade between two apps over a memory swarm', { timeout: 90_000 }, a
     await until(() => B.stats.sales.length === 1, 'buyer saw the sale');
     const act = await callTool(B.market, { kind: 'owner' }, 'activity', {});
     assert.equal(act.rows[0].listing.item?.id, 'ab'.repeat(32) + 'i0', 'activity rows describe the sold item');
+    // The sold item is no longer listed: its page still shows the sale, on the seller's app too.
+    for (const X of [S, B]) {
+      const it = await callTool(X.market, { kind: 'owner' }, 'item', { id: 'ab'.repeat(32) + 'i0' });
+      assert.equal(it.listing, null);
+      assert.deepEqual(it.history.map(x => [x.kind, x.price, x.txid]), [['sale', 100_000, txid]], 'sale history of a sold item');
+    }
 
     // The same payout address is refused for the next listing; without one the app makes a fresh BTC vault.
     const v2 = S.market.vaults.create();
