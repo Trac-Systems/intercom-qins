@@ -66,7 +66,12 @@ for the duration of a take and leaves it after.
 ### `hb` (every 60 s)
 
 `{"t":"hb","v":1,"net":"main","ids":["…"],"busy":["…"],"queue":2,"ts":…}`. A listing whose seller sent no `hb` naming it for
-180 s is shown as offline and cannot be bought. `busy` lists listings in a trade right now; `queue` = grinds waiting.
+180 s is shown as offline and cannot be bought. `busy` lists listings being bought right now (a trade or a reservation, see
+Hold): they show as "being bought" and nobody else can start buying them. A seller sends a `hb` at once whenever `busy`
+changes, not only every minute. `queue` = grinds waiting.
+
+When a new peer connects, an app re-sends its `list` messages, a `hb` and the signed config it holds (at most once per
+2 minutes), so a freshly started app sees the market within seconds instead of at the next 15-minute announce.
 
 ### `delist` and `sold`
 
@@ -151,11 +156,34 @@ listing). After step 5 a buyer can only pull out by double-spending a coin in th
 propagates, outbidding its whole fee (BIP 125). If the transaction does not confirm because a buyer coin was
 double-spent, the seller app moves the item to a fresh sale vault (re-vault, see Moves) and relists it.
 
+## Hold (reservation while the payment confirms)
+
+A buy paid with a fresh coin (a TAP Wallet vault pay coin, or BTC freed from marked inscriptions) waits about one block
+for that coin to confirm. So that nobody else buys the item meanwhile, the buyer's app reserves it at once:
+
+1. **hold** (buyer → seller) `{"t":"hold","tid","from","listing":"<id>","price","coin":{"txid","vout","value"}}`, the same
+   `tid` the later take uses. Repeated every 5 minutes while waiting (a seller restart forgets holds).
+2. The seller accepts when the listing is its own and listed at `price`, nobody else trades or holds it, the buyer holds
+   no other listing of this seller, no other hold uses the same coin, and the coin exists **unconfirmed** in the mempool,
+   unspent, worth at least price + market fee. An already confirmed coin cannot reserve (the buyer takes at once
+   instead), so one idle coin cannot block listings. Reply **held** `{"t":"held","tid","until":<ms>}` or `refuse`
+   (`busy`, `bad_coins`, `price_changed`, `delisted`, `rate_limited`).
+3. The listing is in `busy` until the hold ends: the buyer's take (same identity) turns it into the trade; a `cancel`
+   with its `tid` ends it; the seller re-checks the coin every minute and ends it when the coin is spent elsewhere or
+   5 minutes after the coin confirmed without a take, and at the latest 45 minutes after the first hold. A hold that runs
+   out that way counts as an abandoned take of that buyer (see Limits); a cancel does not (it frees the listing early). Ending a hold sends a `hb` at once, so the
+   listing is for sale again within seconds.
+
+Griefing costs the griefer a new transaction (fee) per reservation and capital worth the price, and a reservation lasts
+about one block.
+
 ## Limits
 
-- One take at a time per listing; others get `busy` with their queue position or `refuse`.
-- Per buyer identity: at most 3 takes waiting per seller, at most 1 per listing, and at most 6 takes a buyer abandoned
-  after a `psbt` in 24 h before that seller refuses the buyer (`rate_limited`).
+- One buyer at a time per listing: while a listing is in a trade or held, every other take or hold is refused with
+  `busy` (no queue).
+- Per buyer identity: at most 3 takes waiting per seller, at most 1 per listing, at most 1 hold per seller, and at most
+  6 takes or holds a buyer abandoned (no signature after a `psbt`, a hold that ran out without a take; cancels do not
+  count) in 24 h before that one seller refuses that buyer (`rate_limited`). The count lives in the seller app's memory.
 - Takes expire after 15 min (`exp`).
 
 ## Moves

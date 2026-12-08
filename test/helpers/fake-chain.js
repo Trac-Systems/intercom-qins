@@ -27,6 +27,7 @@ export function fakeChain(net = 'test') {
     async outspend(txid, vout) { const c = coins.get(`${txid}:${vout}`); return c?.spent ? { spent: true, txid: c.spentBy, confirmed: true } : { spent: false }; },
     async tx(txid) { return txs.get(txid) ?? null; },
     async txStatus(txid) { return txs.get(txid)?.status ?? null; },
+    async mempoolCoin(txid, vout) { const c = coins.get(`${txid}:${vout}`); return c ? { address: c.address, value: c.value, script: c.script, spent: !!c.spent, confirmed: !!c.confirmed } : null; },
     async feerates() { return { fast: 3, normal: 2, slow: 1, minimum: 1 }; },
     async output(outpoint) { const c = coins.get(outpoint); return c ? { value: c.value, address: c.address, script: c.script, inscriptions: c.ids, runes: false, spent: c.spent } : null; },
     async itemsAt(outpoint) { const c = coins.get(outpoint); return c ? { ids: c.ids, value: c.value, address: c.address, unspent: !c.spent } : { error: 'unknown' }; },

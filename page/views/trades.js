@@ -72,10 +72,24 @@ export async function signNow(only) {
   }
 }
 
+// Why a trade stopped, in plain words (t.error = {code, message} from the app).
+const WHY = {
+  busy: 'Someone else is buying this.', sold: 'Someone else bought it first.', delisted: 'The seller took it off sale.',
+  price_changed: 'The seller changed the price.', offline: 'The seller’s app stopped answering.', expired: 'It took too long.',
+  bad_coins: 'Your payment coin was spent or changed.', cancelled: 'Cancelled.', rate_limited: 'Too many tries with this seller today.',
+};
+function why(t) {
+  const e = t.error;
+  if (!e) return '';
+  if (typeof e === 'string') return e;
+  return WHY[e.code] ?? (e.message ? e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.' : 'Did not go through.');
+}
+
 function stateLine(t) {
   const sellerQ = t.queue ?? t.listing?.seller?.queue;
   switch (t.state) {
-    case 'funding': return [icon('clock', 's'), t.freed ? 'Freed BTC confirms' : 'Payment from your Vault confirms', tip('Starts by itself after one confirmation (about 10 minutes).')];
+    case 'funding': return [icon('clock', 's'), `${t.reserved ? 'Reserved for you · ' : ''}${t.freed ? 'Freed BTC confirms' : 'Payment from your Vault confirms'}`,
+      tip(t.reserved ? 'Nobody else can buy it while your payment confirms. Starts by itself after one confirmation (about 10 minutes).' : 'Starts by itself after one confirmation (about 10 minutes).')];
     case 'asking': return [spinner(), 'Asking the seller'];
     case 'queued': return [icon('clock', 's'), `In line${sellerQ ? ` (${sellerQ} ahead)` : ''}${t.eta ? ` · about ${dur(etaLeft(t))}` : ''}`];
     case 'grinding': return [icon('clock', 's'), `Seller is preparing your trade${t.eta != null ? ` · about ${dur(etaLeft(t))}` : ''}`,
@@ -88,7 +102,11 @@ function stateLine(t) {
     case 'broadcast': return [spinner(), 'Sent. Waiting for a block'];
     case 'confirmed': return [icon('check', 's'), 'Done. It’s yours'];
     case 'cancelled': return [icon('close', 's'), 'Cancelled'];
-    case 'failed': return [icon('info', 's'), t.error || 'Did not go through. Nothing was spent.'];
+    case 'failed': {
+      const w = why(t) || 'Did not go through.';
+      const tail = t.funding ? ' Your payment coin stays in TAP Wallet for your next buy.' : /nothing was spent/i.test(w) ? '' : ' Nothing was spent.';
+      return [icon('info', 's'), w + tail];
+    }
     default: return [t.state];
   }
 }

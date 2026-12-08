@@ -17,7 +17,8 @@ function content(res, close) {
       h('div.bb-top', h('small.dim', 'Price'), presence(l.seller)),
       h('div.bb-price', price(l.price, { big: true }), h('small.dim', ` + ${fee / 100}% fee`, tip('The buyer pays the market fee and the network fee on top of the price. The exact total shows before you sign.'))),
       l.own ? h('p.muted', 'This is your listing.') : h('div.bb-acts',
-        h('button.btn.pri', { type: 'button', disabled: !l.seller.online, onclick: () => { close?.(); import('./buy.js').then((m) => m.buyOne(l)); } }, l.seller.online ? 'Buy now' : 'Seller offline'),
+        h('button.btn.pri', { type: 'button', disabled: !l.seller.online || l.seller.busy, onclick: () => { close?.(); import('./buy.js').then((m) => m.buyOne(l)); } },
+          !l.seller.online ? 'Seller offline' : l.seller.busy ? 'Being bought' : 'Buy now'),
         h('button.btn.sec', { type: 'button', onclick: () => { toggleCart(l); paintBuy(); } }, icon(incart ? 'check' : 'cart', 's'), incart ? 'In cart' : 'Add to cart')),
     );
   };

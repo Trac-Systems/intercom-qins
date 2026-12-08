@@ -73,6 +73,18 @@ const scenarios = [
     await p.waitForSelector('.trade');
     await wait(9000);
   }],
+  ['trades-button', '?mock=1&connected=1&grind=60#/c/lattice-lynx', async (p) => {
+    await p.waitForSelector('.icard');
+    await p.$eval('.range', (el) => { el.value = 2; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    await p.click('.sweep .btn.pri');
+    await p.waitForSelector('.drawer .crow');
+    await wait(600);
+    await p.click('.drawer .ov-foot .btn.pri');
+    await p.waitForSelector('.trade');
+    await wait(800);
+    await p.keyboard.press('Escape');
+    await wait(800);
+  }],
   ['buy-signed', '?mock=1&connected=1&grind=4#/c/sat-golems', async (p) => {
     await p.waitForSelector('.icard');
     await p.click('.icard .buy >> nth=0');

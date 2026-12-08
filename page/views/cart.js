@@ -43,8 +43,16 @@ export function openCart(opts = {}) {
     }
     mount(sum, h('div.center.pad', spinner()));
     try {
-      const mk = await wallet.markedCoins();
-      const nq = await tool('quote', { listingIds: cart.map((l) => l.id), payer: p, marked: mk });
+      // Price first; TAP Wallet's marked coins only when plain BTC is short (that list can be slow).
+      const ids = cart.map((l) => l.id);
+      let nq = await tool('quote', { listingIds: ids, payer: p }), mk = [];
+      if (my !== seq) return;
+      if (!nq.coinsOk && !nq.needsSplit) {
+        mount(sum, feeRows(nq), h('p.dim.small', spinner(), ' Checking your wallet'));
+        mk = await wallet.markedCoins();
+        if (my !== seq) return;
+        if (mk.length) nq = await tool('quote', { listingIds: ids, payer: p, marked: mk });
+      }
       if (my !== seq) return;
       q = nq; marked = mk;
       const split = !q.coinsOk && (q.needsSplit || q.freeUp);

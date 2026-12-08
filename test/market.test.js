@@ -16,9 +16,8 @@ import { fakeChain, fakeCollections, memStats } from './helpers/fake-chain.js';
 const testLock = () => PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4);
 const until = async (check, what, ms = 20_000) => { const end = Date.now() + ms; while (!(await check())) { if (Date.now() > end) assert.fail('timed out: ' + what); await delay(25); } };
 
-function node(hub, chain, root, name) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'qord-' + name + '-'));
-  const wallet = keyFromSeed(randomBytes(32).toString('hex'));
+function node(hub, chain, root, name, { dataDir = mkdtempSync(join(tmpdir(), 'qord-' + name + '-')), seed = randomBytes(32).toString('hex') } = {}) {
+  const wallet = keyFromSeed(seed);
   const transport = new MemoryTransport({ hub, wallet, skipPow: true, rootKey: root });
   const stats = memStats();
   const market = new Market({ dataDir, net: 'test', transport, wallet, chain, collections: fakeCollections(), stats, rootKey: root, threads: 2, lockFactory: testLock });
@@ -169,4 +168,104 @@ test('move-in addresses: a released address is handed out again only while it is
     await S.market.vaults.refresh();
     await assert.rejects(callTool(S.market, page, 'release_address', { vaultId: a.vaultId }), /not an empty move-in address/);
   } finally { await S.market.close?.(); rmSync(S.dataDir, { recursive: true, force: true }); }
+});
+
+test('a reservation: while one buyer\'s payment confirms, nobody else can buy; a cancel frees the listing at once', { timeout: 90_000 }, async () => {
+  const hub = createMemoryHub(), chain = fakeChain('test');
+  const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
+  const S = node(hub, chain, root, 's'), B = node(hub, chain, root, 'b'), C = node(hub, chain, root, 'c');
+  const p2wpkh = n => bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, n), true)), network: bitcoin.networks.testnet }).address;
+  try {
+    await S.market.start(); await B.market.start(); await C.market.start();
+    const { vaultId, address } = S.market.vaults.create();
+    chain.fund(address, 546, ['ab'.repeat(32) + 'i0']);
+    await S.market.vaults.refresh();
+    const { listing } = await S.market.list({ vaultId, price: 20_000, payout: p2wpkh(7) });
+    for (const X of [B, C]) await until(() => X.market.book.get(listing.id)?.verified === true, 'listing verified');
+    S.transport.send('qord/v1/book/test', { t: 'hb', v: 1, net: 'test', ids: [listing.id], busy: [], queue: 0, ts: Date.now() });
+    for (const X of [B, C]) await until(() => X.market.book.get(listing.id)?.online && !X.market.book.get(listing.id)?.busy, 'seller online');
+
+    // B pays with a fresh, unconfirmed payment coin: the seller reserves the listing for B and tells everybody.
+    const payB = p2wpkh(11);
+    chain.fund(payB, 60_000, [], { confirmed: false });
+    const waiting = (await B.market.buy({ listingId: listing.id, payer: { address: payB }, to: 'market', waitForCoins: true })).trade;
+    assert.equal(waiting.state, 'funding');
+    await until(() => S.market.seller.busyIds().includes(listing.id), 'seller holds the listing');
+    await until(() => B.market.trades().rows.find(r => r.tid === waiting.tid)?.reserved, 'buyer sees the reservation');
+    await until(() => C.market.book.get(listing.id)?.busy, 'others see it as being bought');
+
+    // C cannot start: refused locally (busy), and a take sent anyway is refused by the seller; a quote says busy.
+    const payC = p2wpkh(12);
+    chain.fund(payC, 400_000);
+    assert.equal((await C.market.quote({ listingIds: [listing.id], payer: { address: payC } })).busy, true);
+    await assert.rejects(C.market.buy({ listingId: listing.id, payer: { address: payC }, to: 'market' }), e => e.code === 'busy');
+
+    // An idle (confirmed) coin cannot reserve: only a payment that is still confirming does.
+    const fC = (await C.market.buy({ listingId: listing.id, payer: { address: payC }, to: 'market', waitForCoins: true }).catch(e => e));
+    assert.equal(fC.code, 'busy');
+
+    // B cancels: the listing is for sale again for everybody within moments.
+    B.market.cancelFunding(waiting.tid);
+    await until(() => !S.market.seller.busyIds().includes(listing.id), 'seller dropped the hold');
+    await until(() => !C.market.book.get(listing.id)?.busy, 'others see it for sale again');
+    const { trade } = await C.market.buy({ listingId: listing.id, payer: { address: payC }, to: 'market' });
+    await until(() => ['grinding', 'sign'].includes(C.market.buyer.get(trade.tid).state), 'C\'s trade runs', 60_000);
+    await until(() => B.market.book.get(listing.id)?.busy, 'B sees it being bought by C');
+  } finally {
+    for (const X of [S, B, C]) { await X.market.close(); await X.transport.close?.(); rmSync(X.dataDir, { recursive: true, force: true }); }
+  }
+});
+
+test('a reservation needs a confirming coin that covers the price, one coin per listing, and turns into the take', { timeout: 90_000 }, async () => {
+  const hub = createMemoryHub(), chain = fakeChain('test');
+  const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
+  const S = node(hub, chain, root, 's'), B = node(hub, chain, root, 'b');
+  const p2wpkh = n => bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, n), true)), network: bitcoin.networks.testnet }).address;
+  try {
+    await S.market.start(); await B.market.start();
+    const ls = [];
+    for (const [i, ins] of [['ab', 0], ['cd', 1]]) {
+      const { vaultId, address } = S.market.vaults.create();
+      chain.fund(address, 546, [i.repeat(32) + 'i0']);
+      await S.market.vaults.refresh();
+      ls.push((await S.market.list({ vaultId, price: 20_000 + ins, payout: p2wpkh(20 + ins) })).listing);
+    }
+    for (const l of ls) await until(() => B.market.book.get(l.id)?.verified === true, 'listing verified');
+    S.transport.send('qord/v1/book/test', { t: 'hb', v: 1, net: 'test', ids: ls.map(l => l.id), busy: [], queue: 0, ts: Date.now() });
+    await until(() => ls.every(l => B.market.book.get(l.id)?.online), 'seller online');
+
+    // Too small a coin: no reservation (the funding waits but holds nothing).
+    const small = p2wpkh(30);
+    chain.fund(small, 21_000, [], { confirmed: false });
+    const w0 = (await B.market.buy({ listingId: ls[0].id, payer: { address: small }, to: 'market', waitForCoins: true }).catch(e => e));
+    assert.equal(w0.code, 'bad_coins', 'the coin does not cover price + fees + reserve');
+
+    // A good coin reserves listing 0; the same buyer cannot reserve a second listing of this seller.
+    const pay = p2wpkh(31);
+    chain.fund(pay, 60_000, [], { confirmed: false });
+    const w1 = (await B.market.buy({ listingId: ls[0].id, payer: { address: pay }, to: 'market', waitForCoins: true })).trade;
+    await until(() => B.market.trades().rows.find(r => r.tid === w1.tid)?.reserved, 'reserved');
+    const w2 = (await B.market.buy({ listingId: ls[1].id, payer: { address: pay }, to: 'market', waitForCoins: true })).trade;
+    await until(() => B.market.trades().rows.find(r => r.tid === w2.tid)?.state === 'failed', 'second reservation refused');
+    assert.deepEqual(S.market.seller.busyIds(), [ls[0].id]);
+
+    // The coin confirms: the waiting buy becomes the trade (same buyer, same tid) and the hold ends in it.
+    chain.confirmAll();
+    await B.market.retryFunding();
+    await until(() => ['grinding', 'sign'].includes(B.market.buyer.get(w1.tid).state), 'reserved buy started', 60_000);
+    assert.ok(S.market.seller.busyIds().includes(ls[0].id), 'still not for sale while the trade runs');
+
+    // Queued buys survive a restart of the buyer's app (funding.json).
+    const pay2 = p2wpkh(32);
+    chain.fund(pay2, 60_000, [], { confirmed: false });
+    const w3 = (await B.market.buy({ listingId: ls[1].id, payer: { address: pay2 }, to: 'market', waitForCoins: true }).catch(e => e));
+    assert.equal(w3.trade.state, 'funding');
+    await B.market.close(); await B.transport.close?.();
+    const B2 = node(hub, chain, root, 'b2', { dataDir: B.dataDir });
+    try {
+      assert.equal(B2.market.trades().rows.find(r => r.tid === w3.trade.tid)?.state, 'funding', 'the queued buy is still there after a restart');
+    } finally { await B2.market.close(); await B2.transport.close?.(); }
+  } finally {
+    for (const X of [S, B]) { await X.market.close(); await X.transport.close?.(); rmSync(X.dataDir, { recursive: true, force: true }); }
+  }
 });

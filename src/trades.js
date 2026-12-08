@@ -9,6 +9,11 @@ import { feeAddressFor, feeAddressesOk } from './feeaddr.js';
 
 export const TAKE_TTL = 15 * 60_000;
 export const PSBT_TTL = 10 * 60_000;
+// A reservation while the buyer's payment coin confirms (PROTOCOL.md "Hold"): at most this long from the first hold.
+export const HOLD_MAX = 45 * 60_000;
+// After the payment coin confirms the buyer has this long to take; the seller re-checks the coin every HOLD_CHECK.
+export const HOLD_AFTER_CONFIRM = 5 * 60_000;
+const HOLD_CHECK = 60_000;
 const REPLY_WAIT = 60_000;
 const hex64 = /^[a-f0-9]{64}$/;
 const tidRe = /^[a-f0-9]{32}$/;
@@ -54,15 +59,20 @@ export class SellerDesk {
   #waiting = new Map();     // listingId -> [take]
   #byTid = new Map();
   #abandoned = new Map();   // buyer -> [ts]
+  #holds = new Map();       // listingId -> {tid, buyer, coin, first, until, timer}
   constructor(ctx) { this.ctx = ctx; }   // {net, link, chain, vaults, grinder, market, log, onChange}
 
-  busyIds() { return [...this.#active.keys()]; }
+  /** Listings being bought right now (a trade or a reservation): nobody else can start buying them. */
+  busyIds() { return [...new Set([...this.#active.keys(), ...this.#holds.keys()])]; }
+  holds() { return [...this.#holds.entries()].map(([listingId, h]) => ({ listingId, buyer: h.buyer, until: h.until })); }
   queueLength() { return [...this.#waiting.values()].reduce((a, l) => a + l.length, 0) + this.ctx.grinder.length; }
   trades() { return [...this.#byTid.values()]; }
 
   async onMessage(p, from) {
     const t = this.#byTid.get(p.tid);
     if (p.t === 'take') return this.#onTake(p, from);
+    if (p.t === 'hold') return this.#onHold(p, from);
+    if (p.t === 'cancel') { const h = [...this.#holds.entries()].find(([, x]) => x.tid === p.tid && x.buyer === from); if (h) this.#dropHold(h[0], 'cancelled'); }
     if (!t || t.buyer !== from) return;
     if (p.t === 'signed') return this.#onSigned(t, p);
     if (p.t === 'cancel') return this.#end(t, 'cancelled', 'buyer cancelled');
@@ -71,7 +81,7 @@ export class SellerDesk {
   #refuse(from, tid, code, message) { this.ctx.link.send(this.ctx.link.self, from, { t: 'refuse', tid, code, message }); }
 
   async #onTake(p, from) {
-    const { market, vaults, net } = this.ctx;
+    const { market, net } = this.ctx;
     const tid = p.tid;
     if (this.#byTid.has(tid)) return;
     if (!hex64.test(p.listing ?? '') || !int(p.price, 546) || !int(p.feerate, 1, 2000) || !Array.isArray(p.coins) ||
@@ -91,18 +101,77 @@ export class SellerDesk {
     if (mine >= 3) return this.#refuse(from, tid, 'rate_limited', 'too many takes waiting');
     const take = { tid, buyer: from, listingId: p.listing, vaultId: row.id, price: p.price, feerate: p.feerate, coins: p.coins,
       to: p.to, change: p.change, reserve: p.reserve ?? 0, feeAddress: p.feeAddress, exp: p.exp, state: 'queued', ts: Date.now(), side: 'sell' };
-    if ([...(this.#waiting.get(p.listing) ?? [])].some(x => x.buyer === from) || this.#active.get(p.listing)?.buyer === from) {
-      return this.#refuse(from, tid, 'rate_limited', 'one take per listing');
-    }
+    if (this.#active.get(p.listing)?.buyer === from) return this.#refuse(from, tid, 'rate_limited', 'one take per listing');
+    // One buyer at a time: while another buyer trades or holds a reservation, the listing is not for sale.
+    if (this.#active.has(p.listing)) return this.#refuse(from, tid, 'busy', 'someone else is buying this right now');
+    const hold = this.#holds.get(p.listing);
+    if (hold && hold.buyer !== from) return this.#refuse(from, tid, 'busy', 'someone else is buying this right now');
+    if (hold) this.#dropHold(p.listing, null, true);
     this.#byTid.set(tid, take);
-    if (this.#active.has(p.listing)) {
-      const q = this.#waiting.get(p.listing) ?? [];
-      if (q.length >= 3) { this.#byTid.delete(tid); return this.#refuse(from, tid, 'busy', 'too many buyers waiting'); }
-      q.push(take); this.#waiting.set(p.listing, q);
-      this.ctx.link.send(this.ctx.link.self, from, { t: 'busy', tid, queue: q.length, eta: this.ctx.grinder.eta(vaults.lock(row.id)) * (q.length + 1) });
-      return;
-    }
     this.#start(take);
+  }
+
+  /** A buyer reserves a listing while its payment coin confirms. The coin must exist (mempool or chain), be unspent
+   * and cover price + market fee; one reservation per buyer per seller; it ends at the take, a cancel, a delist or
+   * HOLD_MAX after the first hold. A reservation that runs out without a take counts as an abandoned take. */
+  async #onHold(p, from) {
+    const { market, chain } = this.ctx;
+    const tid = p.tid, c = p.coin;
+    if (!hex64.test(p.listing ?? '') || !int(p.price, 546) || !c || !hex64.test(c.txid ?? '') || !int(c.vout, 0, 1e6) || !int(c.value, 1)) {
+      return this.#refuse(from, tid, 'bad_request', 'malformed hold');
+    }
+    const row = market.ownListing(p.listing);
+    if (!row) return this.#refuse(from, tid, 'delisted', 'not listed');
+    if (row.listing.price !== p.price) return this.#refuse(from, tid, 'price_changed', `price is ${row.listing.price}`);
+    const taken = () => (this.#active.has(p.listing) && this.#active.get(p.listing).buyer !== from) ||
+      (this.#holds.has(p.listing) && this.#holds.get(p.listing).buyer !== from);
+    if (taken()) return this.#refuse(from, tid, 'busy', 'someone else is buying this right now');
+    const recent = (this.#abandoned.get(from) ?? []).filter(ts => Date.now() - ts < 24 * 3600_000);
+    if (recent.length >= 6) return this.#refuse(from, tid, 'rate_limited', 'too many abandoned takes');
+    if ([...this.#holds.entries()].some(([id, h]) => id !== p.listing && h.buyer === from)) return this.#refuse(from, tid, 'rate_limited', 'one reservation per seller');
+    const outpoint = `${c.txid}:${c.vout}`;
+    if ([...this.#holds.entries()].some(([id, h]) => id !== p.listing && h.coin === outpoint)) return this.#refuse(from, tid, 'bad_coins', 'that coin already reserves another listing');
+    const need = p.price + feeFor(p.price, market.config.feeBps);
+    let coin;
+    try { coin = await chain.mempoolCoin(c.txid, c.vout); } catch { coin = null; }
+    if (!coin || coin.spent || coin.value !== c.value || coin.value < need) return this.#refuse(from, tid, 'bad_coins', 'the payment coin is missing, spent or too small');
+    // Only a payment that is still confirming reserves (an idle coin would let one coin block listings forever).
+    const renewing = this.#holds.get(p.listing)?.buyer === from && this.#holds.get(p.listing)?.coin === outpoint;
+    if (coin.confirmed && !renewing) return this.#refuse(from, tid, 'bad_coins', 'the payment coin is already confirmed: buy now instead');
+    if (taken()) return this.#refuse(from, tid, 'busy', 'someone else is buying this right now');
+    if (!market.ownListing(p.listing)) return this.#refuse(from, tid, 'delisted', 'not listed');
+    const old = this.#holds.get(p.listing);
+    if (old) clearTimeout(old.timer);
+    const first = old?.buyer === from ? old.first : Date.now();
+    const hold = { tid, buyer: from, coin: outpoint, first, until: first + HOLD_MAX, confirmedAt: old?.confirmedAt ?? null };
+    hold.timer = setInterval(() => this.#checkHold(p.listing, hold).catch(() => {}), HOLD_CHECK); hold.timer.unref?.();
+    this.#holds.set(p.listing, hold);
+    this.ctx.link.send(this.ctx.link.self, from, { t: 'held', tid, until: hold.until });
+    if (!old) this.ctx.onChange('trades');
+  }
+
+  /** Every minute: the coin must stay unspent; once it confirms the buyer has HOLD_AFTER_CONFIRM to take. */
+  async #checkHold(listingId, hold) {
+    if (this.#holds.get(listingId) !== hold) return clearInterval(hold.timer);
+    if (Date.now() > hold.until) return this.#dropHold(listingId, 'expired');
+    const [txid, vout] = hold.coin.split(':');
+    const coin = await this.ctx.chain.mempoolCoin(txid, Number(vout)).catch(() => undefined);
+    if (this.#holds.get(listingId) !== hold || coin === undefined) return;
+    if (!coin || coin.spent) return this.#dropHold(listingId, 'bad_coins');
+    if (coin.confirmed && !hold.confirmedAt) hold.confirmedAt = Date.now();
+    if (hold.confirmedAt) hold.until = Math.min(hold.until, hold.confirmedAt + HOLD_AFTER_CONFIRM);
+  }
+
+  /** End a reservation. Only one that ran out without a take ('expired') counts as abandoned: a cancel frees the
+   * listing early (good), and a spent coin may be an honest wallet's doing. quiet = converted into a take. */
+  #dropHold(listingId, why = null, quiet = false) {
+    const h = this.#holds.get(listingId);
+    if (!h) return;
+    clearInterval(h.timer);
+    this.#holds.delete(listingId);
+    if (why === 'expired') this.#abandoned.set(h.buyer, [...(this.#abandoned.get(h.buyer) ?? []), Date.now()].slice(-20));
+    if (why && why !== 'cancelled') this.#refuse(h.buyer, h.tid, why, why === 'expired' ? 'the reservation ran out' : 'the payment coin was spent');
+    if (!quiet) this.ctx.onChange('trades');
   }
 
   async #start(take) {
@@ -215,6 +284,8 @@ export class SellerDesk {
 
   /** Delist/move: refuse everybody waiting on a listing. */
   dropListing(listingId, code = 'delisted') {
+    const h = this.#holds.get(listingId);
+    if (h) { this.#refuse(h.buyer, h.tid, code, code); this.#dropHold(listingId); }
     const a = this.#active.get(listingId);
     if (a) this.#end(a, code, code);
     for (const x of this.#waiting.get(listingId) ?? []) { this.#byTid.delete(x.tid); this.#refuse(x.buyer, x.tid, code, code); }

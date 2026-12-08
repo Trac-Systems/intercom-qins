@@ -52,9 +52,9 @@ export function price(n, { cls = '', big = false } = {}) {
 export function presence(seller, { full = true } = {}) {
   if (!seller) return null;
   const on = seller.online;
-  const label = on ? (seller.busy ? 'busy' : 'online') : 'offline';
+  const label = on ? (seller.busy ? 'being bought' : 'online') : 'offline';
   const tipText = on
-    ? (seller.busy ? `Seller is preparing another trade. Queue: ${seller.queue || 1}.` : 'Seller’s app is running, so you can buy now.')
+    ? (seller.busy ? 'Someone is buying this right now. It’s for sale again if their purchase doesn’t go through.' : 'Seller’s app is running, so you can buy now.')
     : 'Seller’s app is not running. You can buy once it’s back.';
   return h('span.presence.' + (on ? (seller.busy ? 'busy' : 'on') : 'off'), { tip: tipText },
     h('span.dot'), full ? `${label}${on && seller.seenSec != null ? ' · ' + seen(seller.seenSec) : ''}` : null);

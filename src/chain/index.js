@@ -427,6 +427,13 @@ export function createChain({ net = 'main', fetch, cacheDir, log } = {}) {
     return { ids: [...primary.inscriptions], value: primary.value, address: primary.address, unspent: !primary.spent };
   }
 
+  /** A coin as the mempool sees it (also unconfirmed): {address, value, script, spent, confirmed} or null. */
+  async function mempoolCoin(txid, vout) {
+    txPath(txid); outputIndex(vout);
+    const [coin, status] = await Promise.all([esploraCoin(electrs, txid, vout), txStatus(txid)]);
+    return coin && { ...coin, confirmed: status?.confirmed === true };
+  }
+
   return { tip, utxos, outspend, tx, txHex, txStatus, broadcast, feerates, btcUsd, output, inscription,
-    inscriptionMetadata, children, content, cleanCoins, itemsAt };
+    inscriptionMetadata, children, content, cleanCoins, itemsAt, mempoolCoin };
 }

@@ -157,7 +157,7 @@ export function render(root, r) {
   }
 
   function sweepable() {
-    return (data?.listings || []).filter((l) => l.seller.online && !l.own && (sweepMax == null || l.price <= sweepMax)).sort((a, b) => a.price - b.price);
+    return (data?.listings || []).filter((l) => l.seller.online && !l.seller.busy && !l.own && (sweepMax == null || l.price <= sweepMax)).sort((a, b) => a.price - b.price);
   }
 
   function paintSweep() {
@@ -211,8 +211,8 @@ export function render(root, r) {
     if (l.own) return h('span.ownlbl', 'Yours');
     const inFrame = get().inFrame;
     return h('button.btn.pri' + (small ? '.xs' : '.sm') + '.buy', {
-      type: 'button', disabled: !l.seller.online,
-      tip: !l.seller.online ? 'Seller is offline' : inFrame ? 'Opens the market in a browser tab' : null,
+      type: 'button', disabled: !l.seller.online || l.seller.busy,
+      tip: !l.seller.online ? 'Seller is offline' : l.seller.busy ? 'Someone is buying this right now' : inFrame ? 'Opens the market in a browser tab' : null,
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); import('./buy.js').then((m) => m.buyOne(l)); },
     }, 'Buy');
   }
@@ -220,7 +220,7 @@ export function render(root, r) {
     if (l.own) return null;
     const on = inCart(l.id);
     return h('button.ib.cartbtn' + (on ? '.on' : ''), {
-      type: 'button', 'aria-label': on ? 'Remove from cart' : 'Add to cart', tip: on ? 'In cart' : 'Add to cart', disabled: !l.seller.online && !on,
+      type: 'button', 'aria-label': on ? 'Remove from cart' : 'Add to cart', tip: on ? 'In cart' : 'Add to cart', disabled: (!l.seller.online || l.seller.busy) && !on,
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleCart(l); },
     }, icon(on ? 'check' : 'plus', 's'));
   }

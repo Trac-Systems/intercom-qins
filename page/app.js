@@ -128,9 +128,16 @@ function topbar() {
   };
   const cart = countBtn('cart', 'Cart', () => get().cart.length, () => import('./views/cart.js').then((m) => m.openCart()));
   on(['cart'], cart.paint); cart.paint();
-  const orders = countBtn('activity', 'Your trades', () => get().trades.filter((t) => !['confirmed', 'failed', 'cancelled'].includes(t.state)).length, () => import('./views/trades.js').then((m) => m.openTrades()));
-  orders.el.classList.add('orders');
-  const paintOrders = () => { orders.paint(); orders.el.hidden = !get().trades.length; };
+  // Trades: a labelled button, highlighted while a trade runs, so the progress is easy to find again.
+  const ordersN = h('span.count');
+  const orders = { el: h('button.orders', { type: 'button', 'aria-label': 'Your trades', tip: 'Your trades', onclick: () => import('./views/trades.js').then((m) => m.openTrades()) },
+    icon('activity', 's'), h('span.olbl', 'Trades'), ordersN) };
+  const paintOrders = () => {
+    const live = get().trades.filter((t) => !['confirmed', 'failed', 'cancelled'].includes(t.state)).length;
+    ordersN.textContent = live || ''; ordersN.hidden = !live;
+    orders.el.classList.toggle('live', !!live);
+    orders.el.hidden = !get().trades.length;
+  };
   on(['trades'], paintOrders); paintOrders();
 
   const search = h('button.searchbox', { type: 'button', onclick: openSearch, 'aria-label': 'Search' },
@@ -252,7 +259,7 @@ async function boot() {
   const app = document.getElementById('app');
   mount(app, topbar(), h('main#main'));
   let warned = false;
-  window.addEventListener('qord:unauthorized', () => { if (!warned) { warned = true; toast('Session ended. Open the market again from AgentHub.', 'bad'); } });
+  window.addEventListener('qord:unauthorized', () => { if (!warned) { warned = true; toast('This page was logged out (the market app restarted). Open the market again from AgentHub.', 'bad'); } });
   if (!inFrame) wallet.detect();
   await refreshStatus();
   events(fanout, (live) => set({ live }));

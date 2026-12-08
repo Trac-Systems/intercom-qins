@@ -68,13 +68,19 @@ export async function buyOne(l) {
   });
   let q, marked = [];
   try {
-    marked = await wallet.markedCoins();
-    q = await tool('quote', { listingIds: [l.id], payer: wallet.payer(), marked });
+    // Price first; TAP Wallet's marked coins only when plain BTC is short (that list can be slow).
+    q = await tool('quote', { listingIds: [l.id], payer: wallet.payer() });
+    if (!q.coinsOk && !q.needsSplit) {
+      mount(sum, feeRows(q), h('p.dim.small', spinner(), ' Checking your wallet'));
+      marked = await wallet.markedCoins();
+      if (marked.length) q = await tool('quote', { listingIds: [l.id], payer: wallet.payer(), marked });
+    }
     mount(sum, feeRows(q),
       !q.coinsOk && q.freeUp ? h('p.dim.small', 'Uses BTC from inscriptions you marked spendable. They stay in your wallet.', tip('One extra signature first. The buy starts by itself after one confirmation (about 10 minutes).')) : null,
       !q.coinsOk && !q.freeUp && !wallet.canVaultPay() ? h('p.err', 'Not enough confirmed BTC in your TAP Wallet for this.') : null);
     btn.disabled = !q.coinsOk && !q.freeUp && !wallet.canVaultPay();
     mount(btn, 'Buy for ', price(q.total));
+    if (q.busy) { mount(sum, h('p.err', 'Someone else is buying this right now.')); btn.disabled = true; return; }
   } catch (e) { mount(sum, h('p.err', say(e))); return; }
   btn.onclick = async () => {
     btn.disabled = true; mount(btn, spinner(), 'Starting');
@@ -85,6 +91,8 @@ export async function buyOne(l) {
       if (pay.from === 'vault') {
         mount(btn, spinner(), 'Approve in TAP Wallet');
         const vq = await tool('quote', { listingIds: [l.id], payer: wallet.payer(), coinType: 'p2wpkh' });
+        // Last look before the vault makes the payment coin: nobody else may be buying it.
+        if (vq.busy || vq.missing) throw new Error(vq.busy ? 'Someone else is buying this right now.' : 'This listing is gone.');
         const coin = await wallet.vaultPayCoin(vq.amounts[0]);
         ({ trade } = await tool('buy', { listingId: l.id, payer: { address: coin.address }, to, change, waitForCoins: true }));
       } else if (!q.coinsOk && q.freeUp) {

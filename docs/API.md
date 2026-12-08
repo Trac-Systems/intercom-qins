@@ -24,7 +24,7 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 `Collection`: `{slug, name, kind, image:Art, verified:"onchain"|"curated"|"rule", floor, change24h, change, volume, sales, listed, owners?, supply?, chart:[{t, floor}]}` (`change`, `volume`, `sales` over the requested window).
 `Art`: `{type:"inscription"|"dmt"|"image", preview:"<url>", content?:"<url>", contentType?, fallback?:"<url>"}`. The page loads `image` previews directly. Other previews and image fallbacks use a sandboxed frame.
 `Item`: `{id, number, name?, art:Art, collection:{slug,name,image?}|null, attrs:[{name,value}], outpoint, value}`. `number` is the Ord inscription number.
-`Listing`: `{id, item:Item, price, seller:{identity, online, seenSec, busy, queue}, payout, ts, own:boolean}`.
+`Listing`: `{id, item:Item, price, seller:{identity, online, seenSec, busy, queue}, payout, ts, own:boolean}` (`seller.busy`: this listing is being bought right now, a trade or a reservation; it cannot be bought until that ends).
 `Holding`: `{vaultId, address, item:Item|null, outpoint|null, value, listing:Listing|null, state:"waiting"|"ready"|"listed"|"trading"|"moving", confirmed, needsRevault:{reason, error}|null}`.
 `Trade`: `{tid, side:"buy"|"sell", listing, price, fee, networkFee, state, eta?, psbt?, txid?, error?, ts}`;
   states: `funding → asking → queued → grinding → sign → signed → broadcast → confirmed`, or `failed`/`cancelled`; `payer` = the paying address (sign its inputs by address when it is a vault pay coin).
@@ -55,9 +55,9 @@ The page supplies the payer from TAP Wallet: `payer = {address, publicKey}` (`ge
 
 | Tool | Args | Data |
 |---|---|---|
-| `quote` | `{listingIds:[…], payer, reserve?, feerate?, marked?}` | `{total, price, fee, networkFee, reserve, amounts, coinsOk, needsSplit, freeUp, feerate}` (`amounts`: what each buy needs from one coin; `freeUp`: plain BTC is short, but `split_coins` with `marked` pays) |
+| `quote` | `{listingIds:[…], payer, reserve?, feerate?, marked?}` | `{total, price, fee, networkFee, reserve, amounts, coinsOk, needsSplit, freeUp, feerate, busy}` (`amounts`: what each buy needs from one coin; `freeUp`: plain BTC is short, but `split_coins` with `marked` pays; `busy`: a listing is being bought by someone else right now) |
 | `split_coins` | `{payer, amounts:[sats, …], feerate?, marked?}` | `{psbt, outputs, kept, networkFee}`: one plain coin per amount at the payer's address. Plain coins first; then coins in `marked` (outpoints `txid:vout` whose inscription the person marked spendable in TAP Wallet, `getBitcoinUtxos()` rows with `isUserSpendable`). Each inscription stays at the payer's address in its own output (`kept`); nothing goes to a seller. Sign and broadcast it with TAP Wallet, then `buy` with `waitForCoins:true, freed:true`. |
-| `buy` | `{listingId, payer, to, change?, reserve?, feerate?, waitForCoins?:true}` | `{trade}`. `waitForCoins`: the payer's coin is still unconfirmed (a fresh TAP Wallet vault pay coin, `getVaultPayCoins`, or a `split_coins` coin with `freed:true`): the trade waits in state `funding` and starts by itself after one confirmation (2 h at most). |
+| `buy` | `{listingId, payer, to, change?, reserve?, feerate?, waitForCoins?:true}` | `{trade}`. `waitForCoins`: the payer's coin is still unconfirmed (a fresh TAP Wallet vault pay coin, `getVaultPayCoins`, or a `split_coins` coin with `freed:true`): the trade waits in state `funding` and starts by itself after one confirmation (2 h at most). Meanwhile the app reserves the listing with the seller (`reserved:true, reservedUntil` on the trade) so nobody else can buy it; queued buys are kept across restarts. A busy listing is refused with `busy`. |
 | `buy_many` | `{listingIds:[…], payer, to:[address\|"market", …], change?:[address, …], reserve?, feerate?, marked?}` | `{trades:[Trade], failed:[{listingId, code, message}], split?:{psbt}}` |
 | `sweep` | `{slug, count, maxPrice, payer, to?:[…], change?:[…], reserve?, feerate?, marked?}` | as `buy_many`, for the `count` cheapest online listings ≤ `maxPrice` |
 | `sign_done` | `{tid, psbt}` (page) | `{trade}`: the PSBT signed by TAP Wallet |

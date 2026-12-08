@@ -17,6 +17,7 @@ import { readJson, writeJson } from './files.js';
 import { planFreeUp } from './freeup.js';
 import { MAX_SOURCES } from './collections/external.js';
 
+const GREET_EVERY = 2 * 60_000;
 export const DEFAULT_CONFIG = Object.freeze({
   t: 'config', v: 1, seq: 0, feeBps: 150,
   feeAddress: { main: 'bc1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lst5m9w9', test: 'tb1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lsuud252' },
@@ -57,17 +58,30 @@ export class Market extends EventEmitter {
     this.feeCoins = new FeeCoins({ dataDir, net, chain });
     this.grinder = new Grinder({ threads, log });
     this.config = this.#loadConfig();
+    // The signed config as received, so this app can pass it on to new peers after a restart too.
+    const ce = this.#load('market-config-envelope.json', null);
+    this.configEnvelope = ce?.message?.seq === this.config.seq && ce.message?.t === 'config' ? ce : null;
     this.link = new TradeLink({ transport, sealer: sealer(wallet), self: this.self, log });
     const ctx = { net, link: this.link, chain, vaults: this.vaults, grinder: this.grinder, market: this, log, onChange: a => this.changed(a) };
     this.seller = new SellerDesk(ctx);
     this.buyer = new BuyerDesk(ctx);
     this.book = new Book({ net, chain, collections, stats, log, self: this.self, onChange: a => this.changed(a) });
     this.watchesList = this.#load('watches.json', []);
-    this.funding = new Map();
+    // Buys waiting for their payment coin to confirm; kept on disk so a restart does not lose them.
+    this.funding = new Map(this.#load('funding.json', []).filter(f => f?.tid && f.args && f.listing && Date.now() - f.ts < 3 * 3600_000)
+      .map(f => [f.tid, { ...f, hold: f.hold?.state === 'held' ? { ...f.hold, state: 'asking' } : f.hold ?? null }]));
     this.approvals = new Map();
     this.sold = this.#load('sold.json', []);
     this.timers = [];
     this.started = Date.now();
+  }
+
+  #saveFunding() {
+    const rows = [...this.funding.values()].map(({ joined, ...f }) => f);
+    const key = JSON.stringify(rows);
+    if (key === this.fundingKey) return;
+    this.fundingKey = key;
+    try { this.#store('funding.json', rows); } catch (error) { this.log(`funding: ${error.message}`); }
   }
 
   #load(name, fallback) { try { return readJson(join(this.dataDir, name), 4 << 20); } catch { return fallback; } }
@@ -76,6 +90,12 @@ export class Market extends EventEmitter {
 
   changed(area) {
     this.emit('change', area);
+    if (area === 'trades') {
+      this.#saveFunding();
+      // Others must see at once that a listing is being bought (or free again), not at the next minute's heartbeat.
+      const key = this.seller.busyIds().sort().join(',');
+      if (key !== this.busyKey && this.started && this.timers.length) { this.busyKey = key; this.#heartbeat(); }
+    }
     if (area === 'book' && this.watchesList.length && !this.watchTimer) {
       this.watchTimer = setTimeout(() => { this.watchTimer = null; this.#checkWatches(); }, 2000);
       this.watchTimer.unref?.();
@@ -100,6 +120,8 @@ export class Market extends EventEmitter {
   async start() {
     const t = this.transport;
     t.on('message', (channel, env) => this.#onMessage(channel, env));
+    // A new peer only hears listings at the next 15-minute announce: greet new connections with what we have.
+    t.on('peer', n => { if (n > (this.peersSeen ?? 0)) this.#greet(); this.peersSeen = n; });
     await t.join(CTL, { ownerKey: this.rootKey, ownerWriteOnly: true, maxReceiveBytes: 65536 });
     await t.join(bookChannel(this.net), { maxReceiveBytes: 8192, powDifficulty: 10 });
     await t.join(tradeChannel(this.self), { maxReceiveBytes: 65536, powDifficulty: 8 });
@@ -146,6 +168,7 @@ export class Market extends EventEmitter {
   }
 
   async close() {
+    this.closed = true; clearTimeout(this.greetTimer);
     for (const h of this.timers) clearInterval(h);
     await this.grinder.close();
   }
@@ -157,7 +180,9 @@ export class Market extends EventEmitter {
       if (channel.startsWith('qord/v1/t/')) {
         const p = this.link.open(env);
         if (!p) return;
-        if (channel === tradeChannel(this.self) && ['take', 'signed', 'cancel'].includes(p.t)) return this.seller.onMessage(p, env.from);
+        if (channel === tradeChannel(this.self) && ['take', 'hold', 'signed', 'cancel'].includes(p.t)) return this.seller.onMessage(p, env.from);
+        const f = this.funding.get(p.tid);
+        if (f && f.listing.seller === env.from && ['held', 'refuse'].includes(p.t)) return this.#onHoldReply(f, p);
         return this.buyer.onMessage(p, env.from);
       }
     } catch (error) { this.log(`message on ${channel}: ${error.message}`); }
@@ -169,6 +194,7 @@ export class Market extends EventEmitter {
     this.config = env.message;
     this.configEnvelope = env;
     this.#store('market-config.json', env.message);
+    this.#store('market-config-envelope.json', env);
     if (this.config.relays?.length) this.transport.setRelays?.(this.config.relays);
     this.changed('config');
   }
@@ -206,7 +232,21 @@ export class Market extends EventEmitter {
     for (const row of this.vaults.rows()) if (row.state === 'listed') this.#announce(row);
     for (const s of this.sold.slice(-50)) this.#bookSend(s);
   }
+  /** Listings, presence and the signed config for peers that just connected; at most once per GREET_EVERY. */
+  #greet() {
+    if (this.greetTimer || this.closed) return;
+    const wait = Math.max(5000, (this.lastGreet ?? 0) + GREET_EVERY - Date.now());
+    this.greetTimer = setTimeout(() => {
+      this.greetTimer = null; this.lastGreet = Date.now();
+      if (this.closed) return;
+      this.#heartbeat(); this.#announceAll();
+      if (this.configEnvelope) this.transport.rebroadcast(this.configEnvelope);
+    }, wait);
+    this.greetTimer.unref?.();
+  }
+
   async #heartbeat() {
+    this.busyKey = this.seller.busyIds().sort().join(',');
     const ids = this.vaults.rows().filter(r => ['listed', 'trading'].includes(r.state) && r.listing).map(r => r.listing.id);
     this.#bookSend({ t: 'hb', v: 1, net: this.net, ids, busy: this.seller.busyIds(), queue: this.seller.queueLength(), ts: Date.now() });
   }
@@ -537,21 +577,54 @@ export class Market extends EventEmitter {
       const plain = coins.filter(c => !this.buyer.busyCoins().has(`${c.txid}:${c.vout}`)).map(c => ({ ...c, script: c.script ?? script }));
       freeUp = !!planFreeUp({ script, marked: own, plain, amounts: needs, feerate });
     }
-    return { total, price, fee, networkFee, reserve: reserves, feerate, amounts: needs, coinsOk, needsSplit, freeUp, missing: rows.length !== listingIds.length };
+    return { total, price, fee, networkFee, reserve: reserves, feerate, amounts: needs, coinsOk, needsSplit, freeUp, missing: rows.length !== listingIds.length,
+      busy: rows.some(l => l.busy) };
   }
 
   /** A buy whose payment coin (a fresh TAP Wallet vault pay coin) waits for its confirmation: it starts by itself. */
   #queueFunding(args, cost) {
     const tid = randomBytes(16).toString('hex');
     const listing = this.book.get(args.listingId);
-    this.funding.set(tid, { tid, args: { ...args, tid }, ts: Date.now(), listing: { id: listing.id, price: listing.price, item: listing.item }, cost });
+    this.funding.set(tid, { tid, args: { ...args, tid }, ts: Date.now(), listing: { id: listing.id, price: listing.price, item: listing.item, seller: listing.seller }, cost, hold: null });
+    this.#askHold(this.funding.get(tid)).catch(e => this.log(`hold: ${e.message}`));
     this.changed('trades');
     return this.#fundingView(this.funding.get(tid));
   }
 
+  /** Reserve the listing with the seller while the payment coin confirms (PROTOCOL.md "Hold"): the payment coin is
+   * the unconfirmed coin at the payer address that covers this buy. Repeated every few minutes until the take. */
+  async #askHold(f) {
+    if (f.error || !f.listing.seller) return;
+    const need = f.cost.price + f.cost.fee;
+    const coins = (await this.chain.utxos(f.args.payer.address)).filter(c => c.value >= need).sort((a, b) => Number(a.confirmed) - Number(b.confirmed) || a.value - b.value);
+    const coin = coins[0];
+    if (!coin || !this.funding.has(f.tid)) return;
+    if (!f.joined) { await this.link.join(f.listing.seller); f.joined = true; }
+    f.hold = { ...(f.hold ?? {}), state: f.hold?.state === 'held' ? 'held' : 'asking', asked: Date.now(), coin: `${coin.txid}:${coin.vout}` };
+    this.link.send(f.listing.seller, f.listing.seller, { t: 'hold', tid: f.tid, listing: f.listing.id, price: f.listing.price,
+      coin: { txid: coin.txid, vout: coin.vout, value: coin.value } });
+    this.changed('trades');
+  }
+
+  #onHoldReply(f, p) {
+    if (p.t === 'held') {
+      f.hold = { ...(f.hold ?? {}), state: 'held', until: Number.isSafeInteger(p.until) ? p.until : null };
+    } else {
+      const code = String(p.code ?? 'refused');
+      if (code === 'bad_coins' && f.hold?.state !== 'held') { f.hold = { ...(f.hold ?? {}), state: 'asking' }; this.changed('trades'); return; }
+      f.hold = { ...(f.hold ?? {}), state: 'refused' };
+      f.error = { code, message: code === 'busy' ? 'someone else is buying this right now' : code === 'expired' ? 'the reservation ran out before your payment confirmed' : String(p.message ?? code).slice(0, 200) };
+      this.#leaveHold(f);
+    }
+    this.changed('trades');
+  }
+
+  #leaveHold(f) { if (f.joined) { f.joined = false; this.link.leave(f.listing.seller).catch(() => {}); } }
+
   #fundingView(f) {
     return { tid: f.tid, side: 'buy', listing: f.listing, price: f.listing.price, fee: f.cost.fee, networkFee: f.cost.networkFee,
       state: f.error ? 'failed' : 'funding', error: f.error ?? null, ts: f.ts, to: f.args.to ?? 'market', payer: f.args.payer.address, txid: null,
+      funding: true, reserved: f.hold?.state === 'held', reservedUntil: f.hold?.state === 'held' ? f.hold.until ?? null : null,
       ...(f.args.freed ? { freed: true } : {}) };
   }
 
@@ -562,9 +635,14 @@ export class Market extends EventEmitter {
       try {
         await this.buy({ ...f.args, waitForCoins: false });
         this.funding.delete(f.tid);
+        this.#leaveHold(f);
         this.changed('trades');
       } catch (error) {
-        if (error.code === 'bad_coins') continue;
+        if (error.code === 'bad_coins') {
+          // Still confirming: keep the reservation alive (a seller restart forgets it) and retry it if it was not taken.
+          if (f.hold?.state !== 'held' || Date.now() - (f.hold.asked ?? 0) > 5 * 60_000) await this.#askHold(f).catch(e => this.log(`hold: ${e.message}`));
+          continue;
+        }
         f.error = { code: error.code ?? 'failed', message: error.message }; this.changed('trades');
       }
     }
@@ -573,6 +651,8 @@ export class Market extends EventEmitter {
   cancelFunding(tid) {
     const f = this.funding.get(tid);
     if (!f) return null;
+    if (f.hold && f.listing.seller) this.link.send(f.listing.seller, f.listing.seller, { t: 'cancel', tid });
+    this.#leaveHold(f);
     this.funding.delete(tid); this.changed('trades');
     return { ...this.#fundingView(f), state: 'cancelled' };
   }
@@ -583,6 +663,7 @@ export class Market extends EventEmitter {
     if (!listing || listing.verified !== true) throw err('not_found', 'listing not available');
     if (listing.own) throw err('conflict', 'that is your own listing');
     if (!listing.online) throw err('offline', 'the seller is offline right now');
+    if (listing.busy && this.funding.get(tid)?.hold?.state !== 'held') throw err('busy', 'someone else is buying this right now');
     const script = hex(addressScript(payer.address, this.net));
     const cost = this.#tradeCost(listing.price, feerate, script, 1);
     let coins = await this.buyer.pickCoins(payer, cost.price + cost.fee + cost.networkFee + reserve, { exclude: this.buyer.busyCoins() });

@@ -113,6 +113,19 @@ const SAY = {
   VAULT_UNEXPECTED_INSCRIPTION: 'Something unexpected arrived in that vault, so TAP Wallet didn’t send it.',
   VAULT_TAP_BALANCE_MISMATCH: 'New tokens arrived in that vault. Try again.',
   VAULT_APPROVAL_REQUIRED: 'Not approved in TAP Wallet.',
+  unauthorized: 'This page was logged out (the market app restarted). Open the market again from AgentHub.',
+  busy: 'Someone else is buying this right now.',
+  VAULT_NO_BTC_FOR_PAY_COINS: 'Not enough BTC in your TAP Wallet vault for this. Choose Pay from Wallet, or add BTC to your vault.',
+  VAULT_FEE_BTC_UNCONFIRMED: 'The BTC in your vault isn’t confirmed yet. Try again after the next block.',
+  VAULT_CHAIN_UNAVAILABLE: 'TAP Wallet can’t reach the Bitcoin network right now. Try again in a minute.',
+  VAULT_CHAIN_INVALID_RESPONSE: 'TAP Wallet got a bad answer from the Bitcoin network. Try again in a minute.',
+  VAULT_NO_ACTIVE_ACCOUNT: 'Open TAP Wallet and pick an account first.',
+  VAULT_UNSUPPORTED_WALLET: 'This TAP Wallet account can’t use vaults.',
+  VAULT_TOO_MANY_RECEIVE: 'TAP Wallet made too many new vault addresses for this site in the last hour. Try again later.',
+  VAULT_CONTEXT_CHANGED: 'You switched accounts in TAP Wallet. Try again.',
+  VAULT_UTXO_NOT_UNSPENT: 'A coin TAP Wallet wanted to use was just spent. Try again.',
+  VAULT_SEARCH_EXHAUSTED: 'Signing stopped. Try again.',
+  VAULT_INVALID_AMOUNT: 'That amount is too small to send.',
   VAULT_DUST_OUTPUT: 'That amount is too small to send.',
 };
 
@@ -122,6 +135,8 @@ export function say(e, fallback = 'Something went wrong. Try again.') {
   const text = String(e?.message ?? e ?? '');
   const code = [e?.code, ...(text.match(/\b(?:VAULT_[A-Z0-9_]+|NO_WEBGPU)\b/g) ?? [])].find((c) => typeof c === 'string' && SAY[c]);
   if (code) return SAY[code];
-  if (!text || /^[A-Z][A-Z0-9_]{3,}$/.test(text)) return fallback;
+  if (!text) return fallback;
+  // An answer we have no words for yet: keep its code so the person (and support) can see what TAP Wallet said.
+  if (/^[A-Z][A-Z0-9_]{3,}$/.test(text)) return `${fallback} (TAP Wallet: ${text})`;
   return text;
 }

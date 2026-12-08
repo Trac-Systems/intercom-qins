@@ -70,12 +70,15 @@ export async function signTrades(psbtsB64, payers = []) {
 }
 
 // Coins whose inscription the person marked spendable in TAP Wallet ("txid:vout"). qord frees their BTC with
-// split_coins only when plain BTC is short; each inscription stays at the person's address.
-export async function markedCoins() {
+// split_coins only when plain BTC is short; each inscription stays at the person's address. TAP Wallet's coin list
+// can take minutes on wallets with many DMT mints, so callers ask only when plain BTC is short, and give up after `ms`.
+export async function markedCoins(ms = 20_000) {
+  let timer;
   try {
-    const rows = (await tp()?.getBitcoinUtxos?.()) || [];
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+    const rows = (await Promise.race([tp()?.getBitcoinUtxos?.(), late])) || [];
     return rows.filter((u) => u?.isUserSpendable && u.inscriptions?.length).map((u) => `${u.txid}:${u.vout}`).slice(0, 50);
-  } catch { return []; }
+  } catch { return []; } finally { clearTimeout(timer); }
 }
 
 // Coin split before a sweep (API: sweep → split.psbt). Sign every own input and broadcast via the wallet.
