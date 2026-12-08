@@ -324,7 +324,8 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
 
   async function known(kind) {
     const rows = new Map(catalog);
-    for (const source of external?.sources() ?? []) if (source.kind === 'ordinals' && !rows.has(source.slug)) rows.set(source.slug, externalInfo(source));
+    // Every published source shows from the start, DMT or ordinals, also before one of its items was seen.
+    for (const source of external?.sources() ?? []) if (!rows.has(source.slug)) rows.set(source.slug, externalInfo(source));
     for (const entry of curatedEntries()) rows.set(entry.slug, curatedInfo(entry));
     return [...rows.values()].filter((entry) => kind == null || entry.kind === kind);
   }

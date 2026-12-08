@@ -109,7 +109,8 @@ test('requires a successful mint and a matching GibNat deployment before using t
     const item = await collections.classify(gibnatId);
     assert.equal(item.collection, null);
     assert.equal(item.art.type, 'inscription');
-    assert.deepEqual(await collections.known('dmt'), []);
+    // The published GibNat collection is listed from the start; a rejected mint adds no collection of its own.
+    assert.deepEqual((await collections.known('dmt')).map(({ slug }) => slug), [gibnatTicker]);
   }
   const otherTicker = await (await gibnatFixture({ ticker: 'dmt-nat' })).classify(gibnatId);
   assert.equal(otherTicker.collection.slug, 'dmt-nat');
