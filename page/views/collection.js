@@ -7,9 +7,11 @@ import { tool } from '../api.js';
 import { onAreas } from '../app.js';
 import { get, on, inCart, toggleCart, setCart } from '../lib/store.js';
 import { activityTable } from './activity.js';
+import { vlist } from '../lib/vlist.js';
 
 const prefs = { view: 'grid', sort: 'price', online: true };
 const sorts = [['price', 'Price: low to high'], ['recent', 'Recently listed'], ['number', 'Lowest number']];
+const PAGE = 100;
 
 export function render(root, r) {
   const slug = r.slug;
@@ -32,7 +34,7 @@ export function render(root, r) {
     mount(header, 
       art(c.image, { cls: 'hero' }),
       h('div.col-title',
-        h('div.nm', h('h1', c.name), badge(c.verified), h('span.kindtag', c.kind === 'dmt' ? 'DMT' : 'Ordinals')),
+        h('div.nm', h('h1', c.name), badge(c.verified), c.kind === 'dmt' ? h('span.tag', 'DMT') : null),
         h('div.hstats',
           stat('Floor', price(c.floor)),
           stat('24h change', h('span.' + ((c.change24h ?? 0) >= 0 ? 'pos' : 'neg'), pct(c.change24h))),
@@ -69,20 +71,54 @@ export function render(root, r) {
   }
 
   let lastData = '';
+  let next = null; // cursor of the next page of listings
+  const page = (cursor, limit = PAGE) => tool('collection', { slug, sort, min: f.min ?? undefined, max: f.max ?? undefined, attrs: attrsArg(), online: prefs.online, limit, cursor });
   async function load(ev) {
     try {
-      const res = await tool('collection', { slug, sort, min: f.min ?? undefined, max: f.max ?? undefined, attrs: attrsArg(), online: prefs.online, limit: 100 });
+      // A refresh keeps as many listings as were already scrolled into view.
+      const want = Math.max(PAGE, data?.listings.length ?? 0);
+      const res = await page(undefined, Math.min(want, 200));
+      let listings = res.listings, cursor = res.nextCursor;
+      while (cursor && listings.length < want && !stopped) {
+        const more = await page(cursor, 200);
+        listings = listings.concat(more.listings); cursor = more.nextCursor;
+      }
       if (stopped) return;
       // A market event with unchanged data must not repaint (every preview would reload).
-      const sig = JSON.stringify(res);
+      const sig = JSON.stringify([res.collection, res.attrs, res.total, listings, cursor]);
       if (ev?.areas && sig === lastData) return;
       lastData = sig;
-      data = res;
+      data = { ...res, listings };
+      next = cursor;
       paintHeader(res.collection);
       if (tab === 'items') { paintRail(); paintToolbar(); paintSweep(); paintGrid(); }
     } catch (e) {
       mount(header, h('div', h('h1', 'Collection'), h('p.err', say(e))));
     }
+  }
+
+  // A trait can have thousands of values (a unique id per item): show the most common ones and a search box.
+  const MAX_VALUES = 50;
+  function fvals(a, sel) {
+    const box = h('div.fvals');
+    const value = (v) => h('label.fval' + (sel.includes(v.value) ? '.on' : ''),
+      h('input', { type: 'checkbox', checked: sel.includes(v.value), onchange: (e) => {
+        const cur = new Set(f.attrs[a.name] || []);
+        e.target.checked ? cur.add(v.value) : cur.delete(v.value);
+        f.attrs[a.name] = [...cur];
+        load();
+      } }),
+      h('span.box', icon('check', 'xs')), h('span.v', v.value), h('span.n', v.count));
+    if (a.values.length <= MAX_VALUES) { mount(box, a.values.map(value)); return box; }
+    const list = h('div');
+    const paint = (q) => {
+      const n = q.trim().toLowerCase();
+      const hits = a.values.filter((v) => sel.includes(v.value) || !n || String(v.value).toLowerCase().includes(n));
+      mount(list, hits.slice(0, MAX_VALUES).map(value), hits.length > MAX_VALUES ? h('small.dim', `${hits.length - MAX_VALUES} more, type to narrow`) : null);
+    };
+    mount(box, h('input.fsearch', { type: 'search', placeholder: `Search ${a.values.length} values`, 'aria-label': `Search ${a.name}`, oninput: (e) => paint(e.target.value) }), list);
+    paint('');
+    return box;
   }
 
   function paintRail() {
@@ -94,14 +130,7 @@ export function render(root, r) {
       const sel = f.attrs[a.name] || [];
       const det = h('details.fgroup', { open: sel.length > 0 || a.values.length <= 4 },
         h('summary', h('span', a.name), sel.length ? h('span.badge', sel.length) : h('span.dim', a.values.length), icon('chevron', 'xs')),
-        h('div.fvals', a.values.map((v) => h('label.fval' + (sel.includes(v.value) ? '.on' : ''),
-          h('input', { type: 'checkbox', checked: sel.includes(v.value), onchange: (e) => {
-            const cur = new Set(f.attrs[a.name] || []);
-            e.target.checked ? cur.add(v.value) : cur.delete(v.value);
-            f.attrs[a.name] = [...cur];
-            load();
-          } }),
-          h('span.box', icon('check', 'xs')), h('span.v', v.value), h('span.n', v.count)))));
+        fvals(a, sel));
       return det;
     });
     const active = (f.min != null || f.max != null || Object.values(f.attrs).some((v) => v.length));
@@ -114,7 +143,7 @@ export function render(root, r) {
   }
 
   function paintToolbar() {
-    const n = data?.listings.length || 0;
+    const n = data?.total ?? data?.listings.length ?? 0;
     mount(toolbar, 
       h('button.btn.sec.sm.filter-btn', { type: 'button', onclick: () => document.body.classList.add('rail-open') }, icon('filter', 's'), 'Filters'),
       h('span.count-lbl', h('b', n), ` listed${prefs.online ? ' online' : ''}`),
@@ -172,9 +201,10 @@ export function render(root, r) {
     void total; void chosen;
   }
 
+  let sweeping = new Set();
   function markSweep() {
-    const ids = new Set(sweepable().slice(0, sweepN).map((l) => l.id));
-    for (const el of grid.querySelectorAll('[data-lid]')) el.classList.toggle('sweeping', ids.has(el.dataset.lid));
+    sweeping = new Set(sweepable().slice(0, sweepN).map((l) => l.id));
+    for (const el of grid.querySelectorAll('[data-lid]')) el.classList.toggle('sweeping', sweeping.has(el.dataset.lid));
   }
 
   function buyBtn(l, small = false) {
@@ -196,31 +226,47 @@ export function render(root, r) {
   }
   const openItem = (l) => import('./item.js').then((m) => m.openItem(l.item.id));
 
+  // Only the rows near the screen are in the page; more listings load while scrolling (see lib/vlist.js).
+  let vg = null;
+  const more = async () => {
+    if (!next) return null;
+    const res = await page(next);
+    if (stopped) return null;
+    next = res.nextCursor;
+    data.listings = data.listings.concat(res.listings);
+    return res.listings;
+  };
+  const listRow = (l) => h('div.lrow' + (inCart(l.id) ? '.incart' : '') + (sweeping.has(l.id) ? '.sweeping' : ''), { dataset: { lid: l.id }, onclick: () => openItem(l), tabIndex: 0, onkeydown: (e) => { if (e.key === 'Enter') openItem(l); } },
+    h('span.l-item', art(l.item.art, { cls: 'thumb' }), h('span', h('b', itemName(l.item)), h('small.dim', l.item.attrs.slice(0, 2).map((a) => a.value).join(' · ')))),
+    h('span.l-price', price(l.price)),
+    h('span.l-seller', presence(l.seller)),
+    h('span.l-ago.dim', ago(l.ts)),
+    h('span.l-act', cartBtn(l), buyBtn(l, true)));
+  const card = (l) => h('div.card.icard' + (inCart(l.id) ? '.incart' : '') + (!l.seller.online ? '.offline' : '') + (sweeping.has(l.id) ? '.sweeping' : ''), {
+    dataset: { lid: l.id }, onclick: () => openItem(l), tabIndex: 0, onkeydown: (e) => { if (e.key === 'Enter') openItem(l); },
+  },
+  h('div.ic-art', art(l.item.art, { title: itemName(l.item) }), cartBtn(l)),
+  h('div.ic-body',
+    h('div.ic-name', h('span', l.item.name ?? num(l.item)), presence(l.seller, { full: false })),
+    h('div.ic-foot', price(l.price), buyBtn(l, true))));
+
   function paintGrid() {
     const ls = data?.listings || [];
+    vg?.destroy(); vg = null;
     grid.className = 'items ' + prefs.view;
     if (!ls.length) {
       mount(grid, empty(prefs.online ? 'No online listings match.' : 'No listings match.', prefs.online ? h('button.btn.sec.sm', { type: 'button', onclick: () => { prefs.online = false; load(); } }, 'Show offline too') : null));
       return;
     }
     if (prefs.view === 'list') {
-      mount(grid, h('div.lrow.lhead', h('span.l-item', 'Item'), h('span.l-price', 'Price'), h('span.l-seller', 'Seller'), h('span.l-ago', 'Listed'), h('span.l-act', '')),
-        ...ls.map((l) => h('div.lrow' + (inCart(l.id) ? '.incart' : ''), { dataset: { lid: l.id }, onclick: () => openItem(l), tabIndex: 0, onkeydown: (e) => { if (e.key === 'Enter') openItem(l); } },
-          h('span.l-item', art(l.item.art, { cls: 'thumb' }), h('span', h('b', itemName(l.item)), h('small.dim', l.item.attrs.slice(0, 2).map((a) => a.value).join(' · ')))),
-          h('span.l-price', price(l.price)),
-          h('span.l-seller', presence(l.seller)),
-          h('span.l-ago.dim', ago(l.ts)),
-          h('span.l-act', cartBtn(l), buyBtn(l, true)))));
+      const rows = h('div.vbody');
+      mount(grid, h('div.lrow.lhead', h('span.l-item', 'Item'), h('span.l-price', 'Price'), h('span.l-seller', 'Seller'), h('span.l-ago', 'Listed'), h('span.l-act', '')), rows);
+      vg = vlist(rows, { render: listRow, more });
     } else {
-      mount(grid, ...ls.map((l) => h('div.card.icard' + (inCart(l.id) ? '.incart' : '') + (!l.seller.online ? '.offline' : ''), {
-        dataset: { lid: l.id }, onclick: () => openItem(l), tabIndex: 0, onkeydown: (e) => { if (e.key === 'Enter') openItem(l); },
-      },
-      h('div.ic-art', art(l.item.art, { title: itemName(l.item) }), cartBtn(l)),
-      h('div.ic-body',
-        h('div.ic-name', h('span', l.item.name ?? num(l.item)), presence(l.seller, { full: false })),
-        h('div.ic-foot', price(l.price), buyBtn(l, true))))));
+      grid.replaceChildren();
+      vg = vlist(grid, { render: card, more });
     }
-    markSweep();
+    vg.set(ls, { complete: !next });
   }
 
   // ---------- Analytics ----------
@@ -255,8 +301,8 @@ export function render(root, r) {
   root.append(h('section.page.collection', header, tabsEl, body));
   paintTabs(); paintBody(); load();
   cleanups.push(onAreas(['book'], (ev) => load(ev)));
-  cleanups.push(on(['cart'], () => { if (tab === 'items' && data) paintGrid(); }));
-  return () => { stopped = true; actT?.destroy(); cleanups.forEach((f) => f()); document.body.classList.remove('rail-open'); };
+  cleanups.push(on(['cart'], () => { if (tab === 'items' && vg) vg.repaint(); }));
+  return () => { stopped = true; actT?.destroy(); vg?.destroy(); cleanups.forEach((f) => f()); document.body.classList.remove('rail-open'); };
 }
 
 // ---------- charts (single series: one accent, no legend; hover tooltip) ----------

@@ -17,10 +17,14 @@ const TAPALYTICS = 'https://api.tapalytics.xyz';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const RULES = [
-  { slug: 'sub10k', name: 'Sub 10K', kind: 'ordinals', verified: 'rule' },
-  { slug: 'sub100k', name: 'Sub 100K', kind: 'ordinals', verified: 'rule' },
-  { slug: 'bitmap', name: 'Bitmap', kind: 'ordinals', verified: 'rule' },
+  { slug: 'sub10k', name: '<10k', kind: 'ordinals', verified: 'rule' },
+  { slug: 'sub100k', name: '<100k', kind: 'ordinals', verified: 'rule' },
+  { slug: 'bitmap', name: 'Bitmap', kind: 'ordinals', verified: 'onchain' },
 ];
+// Bitmap: "<block>.bitmap" in text/plain, digits without a leading zero, not cursed, no later block than the one it was
+// inscribed in, and the first such inscription of that block number. Only the first-is-first part needs an index;
+// the TAP indexer keeps it (DMT builds on bitmaps), so a later copy of "800000.bitmap" is never shown as Bitmap.
+const BITMAP = /^(0|[1-9]\d*)\.bitmap$/;
 
 function isId(id) {
   return typeof id === 'string' && INSCRIPTION_ID.test(id);
@@ -249,14 +253,25 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
     return check?.sat ? { ...art, preview: SAT_INDEX_PREVIEW + inscription.id } : art;
   }
 
+  async function canonicalBitmap(inscription) {
+    const { id, number, contentType, contentLength, height } = inscription;
+    if (!Number.isSafeInteger(number) || number < 0 || !/^text\/plain/i.test(contentType ?? '') ||
+        !Number.isSafeInteger(contentLength) || contentLength > 32) return null;
+    const body = await optional(() => chain.content(id, 32));
+    const match = typeof body === 'string' && BITMAP.exec(body);
+    const block = match ? blockNumber(match[1]) : null;
+    if (block === null || (Number.isSafeInteger(height) && block > height)) return null;
+    // A confirmed bitmap stays the bitmap of its block for good; "not (yet) indexed" is asked again soon.
+    const known = await lookup(`/getBitmapByInscription/${id}`, MINUTE);
+    return known?.ins === id && blockNumber(known.bm) === block ? block : null;
+  }
+
   async function ruleFor(inscription) {
-    const { id, number, contentType, contentLength } = inscription;
-    if (/^text\//i.test(contentType ?? '') && Number.isSafeInteger(contentLength) && contentLength <= 128) {
-      const body = await optional(() => chain.content(id, 128));
-      const match = typeof body === 'string' && /^(\d+)\.bitmap$/.exec(body);
-      if (match) return { slug: 'bitmap', attrs: [{ name: 'block', value: blockNumber(match[1]) ?? match[1] }] };
-    }
-    if (Number.isSafeInteger(number) && number < 100_000) {
+    const block = await optional(() => canonicalBitmap(inscription));
+    if (block !== null) return { slug: 'bitmap', attrs: [{ name: 'block', value: block }] };
+    const { number } = inscription;
+    // Cursed inscriptions have negative numbers; they are not among the first 100,000.
+    if (Number.isSafeInteger(number) && number >= 0 && number < 100_000) {
       return { slug: number < 10_000 ? 'sub10k' : 'sub100k', attrs: [] };
     }
     return null;

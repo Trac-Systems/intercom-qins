@@ -356,6 +356,10 @@
     "https://mempool.space/testnet/api/tx/c2dfb0b7b6550e93ff0e4c9c43c999ef99ab5896bb053788cbf7f808403910c9/outspend/0": {
       "type": "application/json",
       "body": "{\"spent\":false}"
+    },
+    "https://reader.tapscope.io/getBitmapByInscription/965f866bf8623bbf956c1b2aeec1efc1ad162fd428ab7fb89f128a0754ebbc32i0": {
+      "type": "application/json; charset=utf-8",
+      "body": "{\"result\":{\"ownr\":\"bc1pmc5m33qxt55kg3tu5cyxp30xnsva66cppr9qk5urz4vkdv2ctuasy200qx\",\"prv\":null,\"bm\":800000,\"blck\":800000,\"tx\":\"965f866bf8623bbf956c1b2aeec1efc1ad162fd428ab7fb89f128a0754ebbc32\",\"vo\":0,\"val\":\"546\",\"ins\":\"965f866bf8623bbf956c1b2aeec1efc1ad162fd428ab7fb89f128a0754ebbc32i0\",\"num\":19003884,\"ts\":1690168629}}"
     }
   }
 }

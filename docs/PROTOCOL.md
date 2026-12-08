@@ -108,6 +108,14 @@ sum of items / items with that value over the item's traits (per-trait rarity la
 1 = rarest, equal scores (compared as exact fractions) share a rank, a collection without traits has no rank. HTML or SVG art that reads sats
 (`/r/sat/`) previews from an ord with a sat index (UniSat's), as in TAP Wallet.
 
+Collections defined by a rule need no list. **Bitmap**: a `text/plain` inscription whose whole content is
+`<block>.bitmap` (digits, no leading zero), not cursed, naming a block no later than the one it was inscribed in, and the
+first such inscription of that block number. The first-is-first part needs an index of every inscription; the TAP
+indexer keeps it (DMT builds on bitmaps), so an item counts as Bitmap only when the TAP reader's
+`/getBitmapByInscription/<id>` names this inscription for this block. A later copy of a bitmap's text is no Bitmap.
+**<10k / <100k**: inscription numbers 0–9,999 and 10,000–99,999 (cursed, negative numbers are not included), for items no
+other collection claims. Every collection, ordinals or DMT, shows in one ranking.
+
 ## Trade (sealed messages on `qord/v1/t/<recipient>`)
 
 Every trade message is `{"t":"sealed","to":"<recipient identity>","box":"<base64url crypto_box_seal of JSON>"}` inside the

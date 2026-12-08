@@ -12,9 +12,9 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 | Tool | Args | Data |
 |---|---|---|
 | `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, funds:{vaults:[{vaultId, address, purpose:"payout"\|"fuel", value, confirmed, state}], sats, feeCoins:{count, sats}, reserve}, config:{feeBps, feeAddress, feeXpub:boolean, seq}, usd:{btc, ts}\|null}` (`feeAddress` = today's fee address; `usd.btc`: BTC/USD, the median of mempool.space, Coinbase, Kraken and Bitstamp, refreshed every minute, mainnet only) |
-| `collections` | `{kind:"ordinals"\|"dmt", sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
-| `collection` | `{slug, sort:"price"\|"recent"\|"number"\|"rarity", min?, max?, attrs?:{name:value\|[values]}, online?:boolean, limit?, cursor?}` | `{collection:Collection, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` |
-| `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?}` | `{rows:[{kind, listing, price, txid?, ts}]}` |
+| `collections` | `{kind?:"ordinals"\|"dmt" (default: all collections together), sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
+| `collection` | `{slug, sort:"price"\|"recent"\|"number"\|"rarity", min?, max?, attrs?:{name:value\|[values]}, online?:boolean, limit?, cursor?}` | `{collection:Collection, total, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` (`total`: all matching listings) |
+| `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?, cursor?}` | `{rows:[{kind, listing, price, txid?, ts}], nextCursor}` |
 | `item` | `{id}` (listing id or inscription id) | `{item:Item, listing:Listing\|null, history:[{kind, price, txid, ts}]}` |
 | `search` | `{q}` | `{collections:[Collection], items:[Listing]}` (q = name, slug, inscription id or number) |
 | `my_items` | – | `{ready:[Holding], listed:[Holding], moving:[Holding], incoming:[Holding]}` (incoming = items sent in that wait for one confirmation; empty move-in addresses are not listed; the app's BTC vaults are in `status.funds`) |

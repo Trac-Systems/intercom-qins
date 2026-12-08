@@ -67,7 +67,8 @@ function makeListing(item, price, seller, own = false, ts = NOW - Math.floor(rnd
 for (const def of DEFS) {
   const c = { def, items: [], sales: [], listed: [] };
   cols.set(def.slug, c);
-  const nList = def.slug === 'ember-owls' ? 7 : 9 + Math.floor(rnd() * 8);
+  // ?many=N lists N items in Pixel Pilgrims (long-list check).
+  const nList = def.slug === 'pixel-pilgrims' && params.get('many') ? Number(params.get('many')) : def.slug === 'ember-owls' ? 7 : 9 + Math.floor(rnd() * 8);
   for (let i = 0; i < nList; i++) {
     const item = makeItem(def, i);
     c.items.push(item);
@@ -252,6 +253,12 @@ function filterListings(slug, { sort = 'price', min, max, attrs, online } = {}) 
   return rows;
 }
 
+// Same paging as the app: a cursor is the offset of the next page.
+function page(rows, limit, cursor, key) {
+  const start = Number(cursor ?? 0) || 0, n = Math.min(limit, 200);
+  return { [key]: rows.slice(start, start + n), nextCursor: start + n < rows.length ? String(start + n) : null };
+}
+
 const handlers = {
   status: () => ({
     running: true, version: '0.1.0', net: 'main', identity: ME.identity, peers: 14, relay: { direct: 11, relayed: 3 },
@@ -259,14 +266,14 @@ const handlers = {
     funds: { vaults: [], sats: 1_284_000, feeCoins: { count: 3, sats: 66_000 }, reserve: 15_000 },
     config: { feeBps, feeAddress: 'bc1p3wvz62nlrtmh44duqrw8spl7dhgpffdvza45zz0fjng3nyagx2lst5m9w9', seq: 3 },
   }),
-  collections: ({ kind = 'ordinals', sort = 'volume', window = '24h', q, limit = 50 }) => {
-    let rows = [...cols.values()].filter((c) => c.def.kind === kind).map((c) => collectionData(c, window));
+  collections: ({ kind, sort = 'volume', window = '24h', q, limit = 50, cursor }) => {
+    let rows = [...cols.values()].filter((c) => !kind || c.def.kind === kind).map((c) => collectionData(c, window));
     if (q) rows = rows.filter((r) => r.name.toLowerCase().includes(q.toLowerCase()));
     const key = sort === 'change' ? 'change' : sort;
     rows.sort((a, b) => (b[key] ?? 0) - (a[key] ?? 0));
-    return { rows: rows.slice(0, limit), nextCursor: null };
+    return page(rows, limit, cursor, 'rows');
   },
-  collection: ({ slug, sort, min, max, attrs, online, limit = 60 }) => {
+  collection: ({ slug, sort, min, max, attrs, online, limit = 60, cursor }) => {
     const c = cols.get(slug) || fail('not_found', 'Unknown collection');
     const rows = filterListings(slug, { sort, min, max, attrs, online });
     const all = filterListings(slug, {});
@@ -279,15 +286,13 @@ const handlers = {
     const out = collectionData(c, '24h');
     out.chart = chartOf(c, 30);
     return {
-      collection: out, listings: rows.slice(0, limit),
+      collection: out, total: rows.length, ...page(rows, limit, cursor, 'listings'),
       attrs: [...attrMap].map(([name, m]) => ({ name, values: [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count) })),
-      nextCursor: null,
     };
   },
-  activity: ({ slug, kind, limit = 50 }) => {
-    let rows = activityLog.filter((r) => (!slug || r.listing.item.collection?.slug === slug) && (!kind || r.kind === kind));
-    rows = rows.slice().sort((a, b) => b.ts - a.ts).slice(0, limit);
-    return { rows };
+  activity: ({ slug, kind, limit = 50, cursor }) => {
+    const rows = activityLog.filter((r) => (!slug || r.listing.item.collection?.slug === slug) && (!kind || r.kind === kind));
+    return page(rows.slice().sort((a, b) => b.ts - a.ts), limit, cursor, 'rows');
   },
   item: ({ id }) => {
     let l = listings.get(id) || [...listings.values()].find((x) => x.item.id === id);

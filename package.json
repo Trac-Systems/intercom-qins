@@ -1,6 +1,6 @@
 {
   "name": "intercom-qord",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "private": true,
   "description": "Quantum ordinals: peer-to-peer trading of ordinals and DMT collectibles between quantum-safe vaults on Intercom",
   "type": "module",

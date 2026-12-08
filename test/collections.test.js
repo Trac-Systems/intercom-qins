@@ -206,9 +206,36 @@ test('recognizes the real #0 and bitmap fixtures and applies the numbered rule c
   assert.ok((await collections.known('ordinals')).every(({ kind }) => kind === 'ordinals'));
 
   const url = `${ord}/inscription/${parentId}`;
-  for (const [number, slug] of [[10_000, 'sub100k'], [100_000, undefined]]) {
+  for (const [number, slug] of [[10_000, 'sub100k'], [100_000, undefined], [-5, undefined]]) {
     const changed = setup({ overrides: new Map([[url, Response.json({ ...fromFixture(url), number })]]) });
     assert.equal((await changed.classify(parentId)).collection?.slug, slug);
+  }
+});
+
+test('Bitmap only for the first valid inscription of a block: copies and invalid forms are not Bitmap', async () => {
+  const copy = 'ab'.repeat(32) + 'i0';
+  const real = fromFixture(`${ord}/inscription/${bitmapId}`);
+  const cases = [
+    // A later copy of 800000.bitmap passes every local rule; the index says it is not the bitmap of 800000.
+    ['copy', '800000.bitmap', {}, { result: null }],
+    ['index names another inscription', '800000.bitmap', {}, { result: { bm: 800000, ins: bitmapId } }],
+    ['leading zero', '0800000.bitmap', {}, null],
+    ['future block', '800001.bitmap', {}, null],
+    ['cursed', '800000.bitmap', { number: -12 }, null],
+    ['not text/plain', '800000.bitmap', { content_type: 'text/html;charset=utf-8' }, null],
+    ['trailing newline', '800000.bitmap\n', {}, null],
+  ];
+  for (const [label, body, meta, index] of cases) {
+    const calls = [];
+    const overrides = new Map([
+      [`${ord}/inscription/${copy}`, () => Response.json({ ...real, id: copy, number: 90_000_000, content_length: body.length, ...meta })],
+      [`${ord}/content/${copy}`, () => new Response(body, { headers: { 'content-type': 'text/plain;charset=utf-8' } })],
+      [`${reader}/getDmtMintHolder/${copy}`, () => Response.json({ result: null })],
+      [`${reader}/getBitmapByInscription/${copy}`, () => Response.json(index ?? { result: null })],
+    ]);
+    const result = await setup({ overrides, calls }).classify(copy);
+    assert.equal(result.collection, null, label);
+    if (!index) assert.ok(!calls.some((u) => u.includes('getBitmapByInscription')), `${label}: decided without the index`);
   }
 });
 

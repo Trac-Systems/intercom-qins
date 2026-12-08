@@ -184,6 +184,11 @@ input.num:focus { border-color: #c5445999; }
 .vbadge.onchain { background: #42bb9322; color: var(--success); }
 .vbadge.curated { background: #f79e6d22; color: var(--peach); }
 .vbadge.rule { background: var(--raise); color: var(--muted); }
+/* virtual lists (lib/vlist.js): spacers stand in for rows that are not in the page */
+.vpad { grid-column: 1 / -1; pointer-events: none; }
+.fsearch { width: 100%; margin: 4px 0 6px; }
+/* protocol tag next to a collection name (like Satflow's TAP tag), not a separate section */
+.tag { flex: none; padding: 1px 5px; border-radius: 4px; background: var(--raise); color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; line-height: 16px; }
 
 /* art */
 .art { position: relative; overflow: hidden; background: var(--surface-2); aspect-ratio: 1; width: 100%; }

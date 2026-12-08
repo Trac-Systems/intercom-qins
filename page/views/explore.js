@@ -6,6 +6,7 @@ import { btc, pct, compact, ago, itemName, sats, say, usd } from '../lib/fmt.js'
 import { tool } from '../api.js';
 import { onAreas, go } from '../app.js';
 import { get } from '../lib/store.js';
+import { vlist } from '../lib/vlist.js';
 
 const pref = { window: '24h', sort: 'volume' };
 
@@ -30,7 +31,6 @@ const COLS = [
 ];
 
 export function render(root, r) {
-  const kind = r.kind;
   let stopped = false;
   const tbody = h('div.tbody', skeletonRows(8));
   const stats = h('div.hstats');
@@ -52,36 +52,54 @@ export function render(root, r) {
   }
 
   let lastRows = '', lastFeed = '';
+  let next = null, shown = 0;
+  const page = (cursor, limit = 50) => tool('collections', { sort: pref.sort, window: pref.window, limit, cursor });
+  const row = (c, i) => {
+    const ch = c.change ?? c.change24h;
+    return h('a.trow', { href: `#/c/${encodeURIComponent(c.slug)}` },
+      h('span.c-rank.dim', i + 1),
+      h('span.c-name', art(c.image, { cls: 'thumb' }), h('span.nm', h('b', c.name), c.kind === 'dmt' ? h('span.tag', 'DMT') : null, badge(c.verified)), h('span.sub', c.supply ? compact(c.supply) + ' items' : '')),
+      h('span.c-floor', price(c.floor)),
+      h('span.c-change' + (ch > 0 ? '.pos' : ch < 0 ? '.neg' : ''), pct(ch)),
+      h('span.c-volume', price(c.volume)),
+      h('span.c-sales', compact(c.sales)),
+      h('span.c-listed', h('span', compact(c.listed)), c.supply ? h('small.dim', ` ${((c.listed / c.supply) * 100).toFixed(c.listed / c.supply < 0.01 ? 2 : 1)}%`) : null),
+      h('span.c-spark', spark(c.chart)),
+    );
+  };
+  // Every collection, DMT or not, in one ranking; only the rows near the screen are in the page.
+  const list = vlist(tbody, { render: row, more: async () => {
+    if (!next) return null;
+    const res = await page(next);
+    if (stopped) return null;
+    next = res.nextCursor; shown += res.rows.length;
+    return res.rows;
+  } });
   async function load(ev) {
     try {
-      const { rows } = await tool('collections', { kind, sort: pref.sort, window: pref.window, limit: 50 });
+      const want = Math.max(50, shown);
+      let { rows, nextCursor } = await page(undefined, Math.min(want, 200));
+      while (nextCursor && rows.length < want && !stopped) {
+        const more = await page(nextCursor, 200);
+        rows = rows.concat(more.rows); nextCursor = more.nextCursor;
+      }
       if (stopped) return;
       const sig = JSON.stringify(rows) + JSON.stringify(get().status?.usd ?? null);
       if (ev?.areas && sig === lastRows) return;
       lastRows = sig;
+      next = nextCursor; shown = rows.length;
       const vol = rows.reduce((a, c) => a + (c.volume || 0), 0), sales = rows.reduce((a, c) => a + (c.sales || 0), 0);
       mount(stats, 
         h('div.stat', h('b', { tip: [sats(vol), usd(vol)].filter(Boolean).join(' · ') }, btc(vol, { min: 2 }), h('span.unit', ' BTC')), h('small', `${pref.window} volume`)),
         h('div.stat', h('b', compact(sales)), h('small', `${pref.window} sales`)),
       );
-      if (!rows.length) { mount(tbody, empty('No collections yet.')); return; }
-      mount(tbody, ...rows.map((c, i) => {
-        const ch = c.change ?? c.change24h;
-        return h('a.trow', { href: `#/c/${encodeURIComponent(c.slug)}` },
-          h('span.c-rank.dim', i + 1),
-          h('span.c-name', art(c.image, { cls: 'thumb' }), h('span.nm', h('b', c.name), badge(c.verified)), h('span.sub', c.supply ? compact(c.supply) + ' items' : '')),
-          h('span.c-floor', price(c.floor)),
-          h('span.c-change' + (ch > 0 ? '.pos' : ch < 0 ? '.neg' : ''), pct(ch)),
-          h('span.c-volume', price(c.volume)),
-          h('span.c-sales', compact(c.sales)),
-          h('span.c-listed', h('span', compact(c.listed)), c.supply ? h('small.dim', ` ${((c.listed / c.supply) * 100).toFixed(c.listed / c.supply < 0.01 ? 2 : 1)}%`) : null),
-          h('span.c-spark', spark(c.chart)),
-        );
-      }));
+      if (!rows.length) { list.set([]); mount(tbody, empty('No collections yet.')); return; }
+      list.set(rows, { complete: !next });
       if (!strip.childElementCount) {
         mount(strip, ...rows.slice(0, 10).map((c) => h('a.tile', { href: `#/c/${encodeURIComponent(c.slug)}` }, art(c.image), h('span.tname', c.name), h('span.tfloor', btc(c.floor), ' BTC'))));
       }
     } catch (e) {
+      list.set([]);
       mount(tbody, empty(say(e)));
     }
   }
@@ -111,7 +129,7 @@ export function render(root, r) {
       h('div.ex-grid',
         h('div.panel.ranking',
           h('div.panel-head',
-            h('div.ttl', h('h1', kind === 'dmt' ? 'DMT' : 'Ordinals'), stats),
+            h('div.ttl', h('h1', 'Collections'), stats),
             winEl),
           h('div.table', { role: 'table' }, head, tbody)),
         h('aside.panel.feed', h('div.panel-head', h('h2', 'Activity'), h('a.link', { href: '#/activity' }, 'All')), feed)),
@@ -119,5 +137,5 @@ export function render(root, r) {
   );
   load(); loadFeed();
   const off = onAreas(['book', 'status'], (ev) => { load(ev); loadFeed(ev); });
-  return () => { stopped = true; off(); };
+  return () => { stopped = true; off(); list.destroy(); };
 }

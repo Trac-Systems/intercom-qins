@@ -32,7 +32,7 @@ async function refreshStatus() {
 export function go(path) { if (location.hash !== '#' + path) location.hash = path; else route(); }
 
 function parseHash() {
-  const raw = location.hash.replace(/^#/, '') || '/ordinals';
+  const raw = location.hash.replace(/^#/, '') || '/';
   const [path, qs = ''] = raw.split('?');
   const parts = path.split('/').filter(Boolean);
   const q = Object.fromEntries(new URLSearchParams(qs));
@@ -40,7 +40,8 @@ function parseHash() {
   if (parts[0] === 'i' && parts[1]) return { view: 'item', id: decodeURIComponent(parts[1]), q };
   if (parts[0] === 'me') return { view: 'me', q };
   if (parts[0] === 'activity') return { view: 'activity', q };
-  return { view: 'explore', kind: parts[0] === 'dmt' ? 'dmt' : 'ordinals', q };
+  // One list for every collection: DMT collections are collections like any other (#/dmt and #/ordinals stay valid links).
+  return { view: 'explore', q };
 }
 
 let current = { destroy: null, key: '' };
@@ -65,7 +66,7 @@ let navEls = {};
 function setNav(r) {
   for (const [key, el] of Object.entries(navEls)) {
     const k = key.replace(/_m$/, '');
-    const on = (k === 'ordinals' && r.view === 'explore' && r.kind === 'ordinals') || (k === 'dmt' && r.view === 'explore' && r.kind === 'dmt')
+    const on = (k === 'collections' && r.view === 'explore')
       || (k === r.view && ['me', 'activity'].includes(k));
     el.classList.toggle('on', on);
   }
@@ -121,8 +122,7 @@ function countBtn(name, label, keyFn, onclick) {
 
 function topbar() {
   navEls = {
-    ordinals: h('a', { href: '#/ordinals' }, 'Ordinals'),
-    dmt: h('a', { href: '#/dmt' }, 'DMT'),
+    collections: h('a', { href: '#/' }, 'Collections'),
     activity: h('a', { href: '#/activity' }, 'Activity'),
     me: h('a', { href: '#/me' }, 'My items'),
   };
@@ -138,7 +138,7 @@ function topbar() {
 
   return h('header.top',
     h('div.top-row',
-      h('a.logo', { href: '#/ordinals', 'aria-label': 'Qord home' }, h('img', { src: 'logo.svg', alt: '' }), h('span', 'Qord')),
+      h('a.logo', { href: '#/', 'aria-label': 'Qord home' }, h('img', { src: 'logo.svg', alt: '' }), h('span', 'Qord')),
       h('nav.tabs-main', Object.values(navEls)),
       search,
       h('div.sp'),

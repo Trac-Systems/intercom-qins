@@ -13,9 +13,9 @@ const marked = { type: 'array', items: str, maxItems: 50 };
 
 export const TOOLS = [
   { name: 'status', who: 'all', description: 'Market status: network, peers, selling online, listings, the app\'s BTC (vaults, fee coins), fee config.', inputSchema: obj() },
-  { name: 'collections', who: 'all', description: 'Collections with floor, change, volume, sales and listed counts.', inputSchema: obj({ kind: { enum: ['ordinals', 'dmt'] }, sort: { enum: ['volume', 'floor', 'sales', 'listed', 'change'] }, window: { enum: ['24h', '7d', '30d'] }, q: str, limit: int, cursor: str }) },
+  { name: 'collections', who: 'all', description: 'All collections (ordinals and DMT together) with floor, change, volume, sales and listed counts; kind narrows to one kind.', inputSchema: obj({ kind: { enum: ['ordinals', 'dmt'] }, sort: { enum: ['volume', 'floor', 'sales', 'listed', 'change'] }, window: { enum: ['24h', '7d', '30d'] }, q: str, limit: int, cursor: str }) },
   { name: 'collection', who: 'all', description: 'One collection: listings (cheapest first by default), attribute filters, stats.', inputSchema: obj({ slug: str, sort: { enum: ['price', 'recent', 'number', 'rarity'] }, min: int, max: int, attrs: { type: 'object' }, online: { type: 'boolean' }, limit: int, cursor: str }, ['slug']) },
-  { name: 'activity', who: 'all', description: 'Recent verified sales (and listings) overall or for one collection.', inputSchema: obj({ slug: str, kind: { enum: ['sale', 'list', 'delist'] }, limit: int }) },
+  { name: 'activity', who: 'all', description: 'Recent verified sales (and listings) overall or for one collection.', inputSchema: obj({ slug: str, kind: { enum: ['sale', 'list', 'delist'] }, limit: int, cursor: str }) },
   { name: 'item', who: 'all', description: 'One item by listing id or inscription id: art, collection, attributes, listing, seller presence.', inputSchema: obj({ id: str }, ['id']) },
   { name: 'search', who: 'all', description: 'Find collections and items by name, slug, inscription id or number.', inputSchema: obj({ q: str }, ['q']) },
   { name: 'my_items', who: 'all', description: 'Your sale vaults: incoming, ready to sell, listed, moving.', inputSchema: obj() },
@@ -52,24 +52,24 @@ const WINDOWS = { '24h': 24 * 3600_000, '7d': 7 * 24 * 3600_000, '30d': 30 * 24 
 // Rank 1 is the rarest item of a collection (from its published traits); items without a rank sort last.
 const rarityRank = (listing) => listing.item?.rank ?? Infinity;
 
-async function collectionRows(market, { kind = 'ordinals', sort = 'volume', window = '7d', q, limit = 50, cursor } = {}) {
+async function collectionRows(market, { kind = null, sort = 'volume', window = '7d', q, limit = 50, cursor } = {}) {
   const groups = new Map();
   for (const l of market.book.listings({})) {
     const c = l.item?.collection;
-    if (!c || c.kind !== kind) continue;
+    if (!c || (kind && c.kind !== kind)) continue;
     let g = groups.get(c.slug);
     if (!g) { g = { collection: c, listings: [], art: c.image ?? l.item.art }; groups.set(c.slug, g); }
     g.listings.push(l);
   }
   for (const c of (await market.collections.known?.(kind).catch?.(() => []) ?? [])) if (!groups.has(c.slug)) groups.set(c.slug, { collection: c, listings: [], art: c.image ?? null });
   // "Other ordinals" stays in the table while it has sales, also when nothing is listed.
-  if (kind === 'ordinals' && !groups.has(OTHER.slug) && (market.stats?.activity({ slug: OTHER.slug, limit: 1 }) ?? []).length) groups.set(OTHER.slug, { collection: OTHER, listings: [], art: null });
+  if (kind !== 'dmt' && !groups.has(OTHER.slug) && (market.stats?.activity({ slug: OTHER.slug, limit: 1 }) ?? []).length) groups.set(OTHER.slug, { collection: OTHER, listings: [], art: null });
   let rows = [];
   for (const [slug, g] of groups) {
     const online = g.listings.filter(l => l.online);
     const floor = online.length ? Math.min(...online.map(l => l.price)) : null;
     const s = market.stats?.summary(slug, window, { floor, listed: online.length }) ?? {};
-    rows.push({ slug, name: g.collection.name ?? slug, kind, image: g.art ?? null, verified: g.collection.verified ?? 'rule',
+    rows.push({ slug, name: g.collection.name ?? slug, kind: g.collection.kind ?? 'ordinals', image: g.art ?? null, verified: g.collection.verified ?? 'rule',
       floor, change24h: s.change24h ?? null, change: s.change ?? s.change24h ?? null, volume: s.volume ?? 0, sales: s.sales ?? 0, listed: online.length, supply: g.collection.supply ?? null, chart: s.chart ?? [] });
   }
   if (q) { const n = q.toLowerCase(); rows = rows.filter(r => r.name.toLowerCase().includes(n) || r.slug.includes(n)); }
@@ -100,10 +100,10 @@ async function collectionView(market, { slug, sort = 'price', min, max, attrs, o
     rarity: (a, b) => rarityRank(a) - rarityRank(b) || byPrice(a, b),
   }[sort] ?? byPrice;
   ls.sort(key);
-  const all = await collectionRows(market, { kind: ls[0]?.item?.collection?.kind ?? (slug?.startsWith('dmt-') ? 'dmt' : 'ordinals'), limit: 10_000 });
+  const all = await collectionRows(market, { limit: 10_000 });
   const info = all.rows.find(r => r.slug === slug) ?? (await market.collections.info?.(slug).catch(() => null)) ?? { slug, name: slug };
   const start = Number(cursor ?? 0) || 0;
-  return { collection: info, ranked: ls.some(l => l.item?.rank), listings: ls.slice(start, start + Math.min(limit, 200)).map(l => market.listingView(l)),
+  return { collection: info, ranked: ls.some(l => l.item?.rank), total: ls.length, listings: ls.slice(start, start + Math.min(limit, 200)).map(l => market.listingView(l)),
     attrs: [...attrCounts].map(([name, m]) => ({ name, values: [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count) })),
     nextCursor: start + limit < ls.length ? String(start + limit) : null };
 }
@@ -131,8 +131,9 @@ export async function callTool(market, caller, name, args = {}) {
     case 'collection': return collectionView(market, args);
     case 'activity': {
       // Sales carry the listing id and the inscription id: describe the item so the page can show it.
-      const rows = market.stats?.activity({ slug: args.slug, limit: Math.min(args.limit ?? 50, 200) }) ?? [];
-      return { rows: await Promise.all(rows.map(async r => {
+      const start = Math.max(0, Number(args.cursor ?? 0) || 0), limit = Math.min(args.limit ?? 50, 200);
+      const rows = (market.stats?.activity({ slug: args.slug, limit: start + limit }) ?? []).slice(start);
+      return { nextCursor: rows.length === limit ? String(start + limit) : null, rows: await Promise.all(rows.map(async r => {
         const live = market.book.get(r.listing);
         const item = live?.item ?? (r.item ? await describeItem(market, r.item) : null);
         return { kind: r.kind, price: r.price, txid: r.txid, ts: r.ts,
@@ -150,7 +151,7 @@ export async function callTool(market, caller, name, args = {}) {
     case 'search': {
       const q = String(args.q ?? '').trim();
       if (!q) return { collections: [], items: [] };
-      const cols = [...(await collectionRows(market, { kind: 'ordinals', q, limit: 10 })).rows, ...(await collectionRows(market, { kind: 'dmt', q, limit: 10 })).rows];
+      const cols = (await collectionRows(market, { q, limit: 20 })).rows;
       const items = market.book.listings({}).filter(l => l.item && (l.item.id === q || String(l.item.number) === q.replace(/^#/, ''))).slice(0, 10).map(l => market.listingView(l));
       return { collections: cols, items };
     }
