@@ -146,6 +146,15 @@ const scaler = typeof ResizeObserver === 'function' ? new ResizeObserver((entrie
 }) : null;
 
 // The card handles clicks on the art box.
+// A preview from another site (UniSat, tapalytics, an ord server) runs as that site: recursive art reads that site's
+// endpoints (/blocktime, /blockheight), which a sandboxed null origin cannot (no CORS there), so it drew half. It stays
+// cut off from this page either way (other origin, no top navigation, no popups). Anything served from this page's own
+// origin stays fully sandboxed: allow-same-origin there would hand it the market session.
+function sandboxFor(src) {
+  try { if (new URL(src, location.href).origin !== location.origin) return 'allow-scripts allow-same-origin'; } catch { /* fall through */ }
+  return 'allow-scripts';
+}
+
 export function art(a, { cls = '', title = '' } = {}) {
   const box = h('div.art' + (cls ? '.' + cls : ''));
   if (!a || !a.preview) { box.classList.add('none'); return box; }
@@ -155,7 +164,7 @@ export function art(a, { cls = '', title = '' } = {}) {
   const frame = (src) => {
     scaler?.observe(box);
     box.classList.add('framed');
-    return h('iframe', { src, sandbox: 'allow-scripts', loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' });
+    return h('iframe', { src, sandbox: sandboxFor(src), loading: 'lazy', referrerPolicy: 'no-referrer', title: title || 'Preview', tabIndex: -1, scrolling: 'no' });
   };
   if (a.type === 'image') {
     box.append(h('img', {
