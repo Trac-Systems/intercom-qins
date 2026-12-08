@@ -1,6 +1,6 @@
 // Trades: live progress per trade (asking → queued → grinding → sign → signed → broadcast → confirmed | failed).
 // When trades reach "sign", TAP Wallet signs them (one signPsbts call for all that are waiting), then sign_done.
-import { h, icon, mount } from '../lib/dom.js';
+import { h, icon, mount, remount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, tip, spinner } from '../lib/ui.js';
 import { itemName, dur, short, say } from '../lib/fmt.js';
@@ -117,6 +117,13 @@ function stepper(t) {
     STEPS.map(([k, label], i) => h('div.st' + (i < idx || t.state === 'confirmed' ? '.done' : i === idx ? '.cur' : ''), h('span.bar'), h('small', label))));
 }
 
+// A transaction on mempool.space (mainnet or testnet, from the app's network).
+function txLink(txid, label) {
+  const net = get().status?.net === 'test' ? 'testnet/' : '';
+  return h('a.mono.dim.txlink', { href: `https://mempool.space/${net}tx/${txid}`, target: '_blank', rel: 'noopener noreferrer', tip: txid },
+    label + ' ' + short(txid, 6, 4), icon('external', 's'));
+}
+
 function grindBar(t) {
   if (t.state !== 'grinding' || t.eta == null) return null;
   const e = etaAt.get(t.tid);
@@ -138,10 +145,10 @@ function tradeRow(t) {
       h('div.t', h('b', itemName(t.listing.item)), h('small.dim', { tip: t.listing.seller?.identity }, 'Seller ', short(t.listing.seller?.identity, 4, 4))),
       price(t.price)),
     stepper(t),
-    h('div.tr-line', h('span.tr-ico', ico), h('span', text), extra || null),
+    h('div.tr-line', h('span.tr-ico', ico), h('span.tr-text', text), extra || null),
     grindBar(t),
-    (needsSign || canCancel || t.txid) ? h('div.tr-acts',
-      t.txid ? h('span.mono.dim', { tip: t.txid }, 'tx ' + short(t.txid, 6, 4)) : null,
+    (needsSign || canCancel || t.txid || t.payTx) ? h('div.tr-acts',
+      t.txid ? txLink(t.txid, 'tx') : t.payTx ? txLink(t.payTx, 'payment') : null,
       h('div.sp'),
       canCancel ? h('button.btn.ghost.xs', { type: 'button', onclick: async () => { try { await tool('cancel', { tid: t.tid }); refresh(); } catch (e) { toast(say(e), 'bad'); } } }, 'Cancel') : null,
       needsSign ? (get().inFrame
@@ -160,7 +167,7 @@ export function openTrades() {
     const active = rows.filter((t) => !DONE.includes(t.state));
     const done = rows.filter((t) => DONE.includes(t.state));
     const waitSign = active.filter((t) => t.state === 'sign' && !signing.has(t.tid));
-    mount(body, 
+    remount(body, 
       waitSign.length > 1 && !get().inFrame ? h('button.btn.pri.wide.mb', { type: 'button', onclick: () => signNow(waitSign.map((t) => t.tid)) }, `Sign ${waitSign.length} in TAP Wallet`) : null,
       active.length ? h('div.label', `In progress · ${active.length}`) : null,
       ...active.map(tradeRow),
@@ -171,7 +178,20 @@ export function openTrades() {
   };
   paint();
   const off = on(['trades'], paint);
-  const tick = setInterval(() => { if (get().trades.some((t) => t.state === 'grinding' || t.state === 'queued')) paint(); }, 1000);
+  // Every second only the countdown text and bar change, in place: redrawing the rows would restart previews and
+  // swallow a click that lands between mouse down and up.
+  const tick = setInterval(() => {
+    for (const t of get().trades) {
+      if (t.state !== 'grinding' && t.state !== 'queued') continue;
+      const row = body.querySelector(`.trade[data-tid="${t.tid}"]`);
+      if (!row) continue;
+      const text = stateLine(t)[1];
+      const el = row.querySelector('.tr-text');
+      if (el && typeof text === 'string' && el.textContent !== text) el.textContent = text;
+      const bar = grindBar(t)?.firstChild?.style.width, cur = row.querySelector('.gbar > span');
+      if (cur && bar && cur.style.width !== bar) cur.style.width = bar;
+    }
+  }, 1000);
   drawer = overlay({ kind: 'drawer', title: 'Your trades', body, onClose: () => { off(); clearInterval(tick); drawer = null; } });
 }
 

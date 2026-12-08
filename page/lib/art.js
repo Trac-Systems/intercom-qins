@@ -149,6 +149,8 @@ const scaler = typeof ResizeObserver === 'function' ? new ResizeObserver((entrie
 export function art(a, { cls = '', title = '' } = {}) {
   const box = h('div.art' + (cls ? '.' + cls : ''));
   if (!a || !a.preview) { box.classList.add('none'); return box; }
+  // Same preview = same key: a redraw moves this box into the new card instead of loading it again (lib/dom.js keepArt).
+  box.dataset.art = (a.type || '') + '|' + a.preview + '|' + (cls || '');
   if (a.preview.startsWith('mock:')) { box.append(mockSvg(a.preview)); return box; }
   const frame = (src) => {
     scaler?.observe(box);

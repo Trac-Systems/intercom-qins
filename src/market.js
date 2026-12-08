@@ -624,7 +624,7 @@ export class Market extends EventEmitter {
   #fundingView(f) {
     return { tid: f.tid, side: 'buy', listing: f.listing, price: f.listing.price, fee: f.cost.fee, networkFee: f.cost.networkFee,
       state: f.error ? 'failed' : 'funding', error: f.error ?? null, ts: f.ts, to: f.args.to ?? 'market', payer: f.args.payer.address, txid: null,
-      funding: true, reserved: f.hold?.state === 'held', reservedUntil: f.hold?.state === 'held' ? f.hold.until ?? null : null,
+      funding: true, payTx: f.hold?.coin?.split(':')[0] ?? null, reserved: f.hold?.state === 'held', reservedUntil: f.hold?.state === 'held' ? f.hold.until ?? null : null,
       ...(f.args.freed ? { freed: true } : {}) };
   }
 
@@ -633,7 +633,7 @@ export class Market extends EventEmitter {
       if (f.error) { if (Date.now() - f.ts > 3600_000 * 3) this.funding.delete(f.tid); continue; }
       if (Date.now() - f.ts > 2 * 3600_000) { f.error = { code: 'expired', message: 'the payment did not confirm in 2 hours' }; this.changed('trades'); continue; }
       try {
-        await this.buy({ ...f.args, waitForCoins: false });
+        await this.buy({ ...f.args, waitForCoins: false, payTx: f.hold?.coin?.split(':')[0] });
         this.funding.delete(f.tid);
         this.#leaveHold(f);
         this.changed('trades');
@@ -657,7 +657,7 @@ export class Market extends EventEmitter {
     return { ...this.#fundingView(f), state: 'cancelled' };
   }
 
-  async buy({ listingId: id, payer, to, change, reserve, feerate, waitForCoins = false, tid, freed }) {
+  async buy({ listingId: id, payer, to, change, reserve, feerate, waitForCoins = false, tid, freed, payTx }) {
     payer = this.#payer(payer); feerate = await this.#feerate(feerate); reserve = this.#reserve(reserve); change = this.#change(change, payer);
     const listing = this.book.get(id);
     if (!listing || listing.verified !== true) throw err('not_found', 'listing not available');
@@ -678,7 +678,8 @@ export class Market extends EventEmitter {
       return { trade: this.#queueFunding({ listingId: id, payer, to, change, reserve, feerate, ...(freed ? { freed: true } : {}) }, cost) };
     }
     if (!coins) throw err('bad_coins', 'not enough confirmed plain bitcoin in TAP Wallet for this buy');
-    const trade = await this.buyer.start({ listing, payer, to: await this.#to(to), change, reserve, feerate, coins, ...(tid ? { tid } : {}) });
+    const trade = await this.buyer.start({ listing, payer, to: await this.#to(to), change, reserve, feerate, coins, ...(tid ? { tid } : {}),
+      ...(typeof payTx === 'string' && /^[a-f0-9]{64}$/.test(payTx) ? { payTx } : {}) });
     return { trade };
   }
 

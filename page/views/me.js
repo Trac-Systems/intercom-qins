@@ -1,5 +1,5 @@
 // My items: In my TAP Wallet vaults → Move in; Ready to sell → List / Move out; Listed → Change price / Delist / Move out.
-import { h, icon, mount } from '../lib/dom.js';
+import { h, icon, mount, remount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, overlay, toast, tip, spinner, copyField, confirmBox, seg, empty, presence } from '../lib/ui.js';
 import { itemName, btc, sats, parseAmount, short, SATS, say } from '../lib/fmt.js';
@@ -18,14 +18,25 @@ export function render(root) {
   const secListed = h('div.msec');
   const floors = new Map();
   // A wallet can hold hundreds of items: each grid keeps only the cards near the screen in the page.
-  const grids = new Map();
+  const grids = new Map();   // key -> {el, v, render}
   function vgrid(key, list, render) {
-    grids.get(key)?.destroy();
-    const el = h('div.mgrid');
-    const v = vlist(el, { render });
-    v.set(list);
-    grids.set(key, v);
-    return el;
+    grids.get(key)?.v.destroy();
+    const g = { el: h('div.mgrid'), render };
+    g.v = vlist(g.el, { render: (x, i) => g.render(x, i) });
+    g.v.set(list);
+    grids.set(key, g);
+    return g.el;
+  }
+  // A section = heading + grid. A live update keeps the grid element in place and updates it (lib/vlist.js set): only
+  // changed cards are redrawn and previews keep running (no flicker).
+  function section(sec, key, headNode, list, render, emptyNode) {
+    if (sec.childElementCount !== 2 || !sec.firstElementChild.classList.contains('msh')) mount(sec, h('div.msh'), h('div.msb'));
+    const [hh, bb] = sec.children;
+    mount(hh, headNode);
+    const g = grids.get(key);
+    if (list.length && g && bb.firstChild === g.el) { g.render = render; g.v.set(list); return; }
+    if (!list.length) { g?.v.destroy(); grids.delete(key); mount(bb, emptyNode); return; }
+    mount(bb, vgrid(key, list, render));
   }
 
   const head = (title, n, t, extra) => h('div.msec-head', h('h2', title), n != null ? h('span.badge', n) : null, t ? tip(t) : null, h('div.sp'), extra || null);
@@ -75,7 +86,7 @@ export function render(root) {
       if (stopped) return;
       const card = ({ v, item }) => itemCard(item, h('small.dim', v.confirmed ? `Vault ${short(v.address, 6, 4)}` : 'Waiting for confirmation'),
         [h('button.btn.pri.xs', { type: 'button', disabled: !v.confirmed || !wallet.canVaultSend(), onclick: (e) => moveIn(v, item, e.currentTarget), tip: 'Sends it from your TAP Wallet vault to a sale vault of this app. TAP Wallet asks you to approve.' }, icon('in', 's'), 'Move in')]);
-      mount(secWallet, head('In my TAP Wallet vaults', vs.length, null, anyAddr), held.length ? vgrid('wallet', held, card) : empty('No collectibles in your vaults.'));
+      section(secWallet, 'wallet', head('In my TAP Wallet vaults', vs.length, null, anyAddr), held, card, empty('No collectibles in your vaults.'));
     } catch (e) { mount(secWallet, head('In my TAP Wallet vaults'), h('p.err', say(e))); }
   }
 
@@ -105,7 +116,7 @@ export function render(root) {
       if (ev?.areas && sig === lastMine) return;
       lastMine = sig;
       const arriving = [...r.incoming.map((x) => ({ in: x })), ...r.moving.map((x) => ({ mv: x }))];
-      mount(secArriving, ...(arriving.length ? [head('On the way', arriving.length, 'Items arriving from a wallet or leaving the market. They need one confirmation.'),
+      remount(secArriving, ...(arriving.length ? [head('On the way', arriving.length, 'Items arriving from a wallet or leaving the market. They need one confirmation.'),
         h('div.card', arriving.map((a) => h('div.row',
           a.mv ? art(a.mv.item?.art, { cls: 'thumb' }) : a.in.item ? art(a.in.item.art, { cls: 'thumb' }) : h('span.thumb.ph', icon('in', 's')),
           // incoming = items sent in, waiting for one confirmation.
@@ -113,21 +124,19 @@ export function render(root) {
             h('small.dim', a.mv ? 'Moving out' : `${a.in.confirmations ? a.in.confirmations + ' confirmation' : a.in.item ? 'Waiting for 1 confirmation' : 'Waiting for the item'} · ${short(a.in.address, 6, 4)}`)),
           h('span.pill.wait', spinner(), a.mv ? 'Moving' : 'Arriving'))))] : []));
 
-      mount(secReady, head('Ready to sell', r.ready.length),
-        r.ready.length ? vgrid('ready', r.ready, (x) => itemCard(x.item, x.needsRevault
+      section(secReady, 'ready', head('Ready to sell', r.ready.length), r.ready, (x) => itemCard(x.item, x.needsRevault
           ? h('small.warntext', { tip: x.needsRevault.error || x.needsRevault.reason }, 'Being re-secured')
           : x.moveError ? h('small.warntext', { tip: x.moveError.message }, 'Move did not go through')
           : h('small.dim', 'In the market'), [
           h('button.btn.pri.xs', { type: 'button', onclick: () => listDialog(x) }, icon('tag', 's'), 'List'),
           h('button.btn.sec.xs', { type: 'button', onclick: () => moveOutDialog(x) }, 'Move out'),
-        ])) : empty('Nothing here yet. Move an item in to sell it.'));
+        ]), empty('Nothing here yet. Move an item in to sell it.'));
 
-      mount(secListed, head('Listed', r.listed.length),
-        r.listed.length ? vgrid('listed', r.listed, (x) => itemCard(x.item,
+      section(secListed, 'listed', head('Listed', r.listed.length), r.listed, (x) => itemCard(x.item,
           h('div.mc-price', x.listing ? price(x.listing.price) : null, x.state === 'trading' ? h('span.pill.wait', 'Selling now') : presence(get().status ? { online: get().status.selling.online, seenSec: null, busy: false } : null, { full: false })),
           [h('button.btn.sec.xs', { type: 'button', disabled: x.state === 'trading', onclick: () => listDialog(x, x.listing) }, 'Change price'),
             h('button.btn.sec.xs', { type: 'button', disabled: x.state === 'trading', onclick: () => delist(x) }, 'Delist'),
-            h('button.btn.ghost.xs', { type: 'button', disabled: x.state === 'trading', onclick: () => moveOutDialog(x) }, 'Move out')])) : empty('No listings.'));
+            h('button.btn.ghost.xs', { type: 'button', disabled: x.state === 'trading', onclick: () => moveOutDialog(x) }, 'Move out')]), empty('No listings.'));
     } catch (e) { mount(secReady, h('p.err', say(e))); }
   }
 
@@ -281,7 +290,7 @@ export function render(root) {
   root.append(h('section.page.me', h('div.page-head', h('h1', 'My items')), secApprove, secWallet, secArriving, secReady, secListed));
   loadApprovals(); loadWallet(); loadMine();
   const offs = [onAreas(['vaults', 'book', 'trades'], loadMine), on(['wallet'], loadWallet), onAreas(['vaults'], loadWallet), onAreas(['approvals'], loadApprovals)];
-  return () => { stopped = true; offs.forEach((f) => f()); grids.forEach((v) => v.destroy()); };
+  return () => { stopped = true; offs.forEach((f) => f()); grids.forEach((g) => g.v.destroy()); };
 }
 
 void sats; void SATS;

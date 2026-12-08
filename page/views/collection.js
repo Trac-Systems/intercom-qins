@@ -1,5 +1,5 @@
 // Collection: header, Items (filters, sweep, grid/list) / Activity / Analytics.
-import { h, s, icon, mount } from '../lib/dom.js';
+import { h, s, icon, mount, remount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, presence, seg, sw, tip, toast, empty, skeletonRows, overlay } from '../lib/ui.js';
 import { btc, compact, pct, itemName, num, parseAmount, ago, sats, SATS, say, usd } from '../lib/fmt.js';
@@ -31,7 +31,7 @@ export function render(root, r) {
 
   function paintHeader(c) {
     const stat = (label, v, t) => h('div.stat', h('b', v), h('small', label, t ? tip(t) : null));
-    mount(header, 
+    remount(header, 
       art(c.image, { cls: 'hero' }),
       h('div.col-title',
         h('div.nm', h('h1', c.name), badge(c.verified), c.kind === 'dmt' ? h('span.tag', 'DMT') : null),
@@ -250,10 +250,14 @@ export function render(root, r) {
     h('div.ic-name', h('span', l.item.name ?? num(l.item)), presence(l.seller, { full: false })),
     h('div.ic-foot', price(l.price), buyBtn(l, true))));
 
+  let vgView = null, vgEl = null;
   function paintGrid() {
     const ls = data?.listings || [];
-    vg?.destroy(); vg = null;
     grid.className = 'items ' + prefs.view;
+    // Live updates (heartbeats, sales) only update the list in place: cards whose data is unchanged stay, previews keep
+    // running (lib/vlist.js set). The list is rebuilt only when the view mode changes.
+    if (ls.length && vg && vgView === prefs.view && vgEl?.isConnected) { vg.set(ls, { complete: !next }); return; }
+    vg?.destroy(); vg = null; vgView = null; vgEl = null;
     if (!ls.length) {
       mount(grid, empty(prefs.online ? 'No online listings match.' : 'No listings match.', prefs.online ? h('button.btn.sec.sm', { type: 'button', onclick: () => { prefs.online = false; load(); } }, 'Show offline too') : null));
       return;
@@ -262,10 +266,13 @@ export function render(root, r) {
       const rows = h('div.vbody');
       mount(grid, h('div.lrow.lhead', h('span.l-item', 'Item'), h('span.l-price', 'Price'), h('span.l-seller', 'Seller'), h('span.l-ago', 'Listed'), h('span.l-act', '')), rows);
       vg = vlist(rows, { render: listRow, more });
+      vgEl = rows;
     } else {
       grid.replaceChildren();
       vg = vlist(grid, { render: card, more });
+      vgEl = grid;
     }
+    vgView = prefs.view;
     vg.set(ls, { complete: !next });
   }
 

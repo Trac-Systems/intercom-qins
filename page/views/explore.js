@@ -1,5 +1,5 @@
 // Explore: collection ranking table (Satflow style) + live activity feed.
-import { h, s, icon, mount } from '../lib/dom.js';
+import { h, s, icon, mount, remount } from '../lib/dom.js';
 import { art } from '../lib/art.js';
 import { price, badge, seg, tip, skeletonRows, empty } from '../lib/ui.js';
 import { btc, pct, compact, ago, itemName, sats, say, usd } from '../lib/fmt.js';
@@ -112,7 +112,7 @@ export function render(root, r) {
       if (ev?.areas && sig === lastFeed) return;
       lastFeed = sig;
       const list = rows.filter((x) => x.listing?.item);
-      mount(feed, ...(list.length ? list.map((a) => h('a.feed-row', { href: `#/i/${encodeURIComponent(a.listing.item.id)}` },
+      remount(feed, ...(list.length ? list.map((a) => h('a.feed-row', { href: `#/i/${encodeURIComponent(a.listing.item.id)}` },
         h('span.ago.dim', ago(a.ts)),
         art(a.listing.item.art, { cls: 'thumb sm' }),
         h('span.fn', itemName(a.listing.item)),

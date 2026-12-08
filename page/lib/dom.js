@@ -64,6 +64,52 @@ export function mount(el, ...kids) {
   return el;
 }
 
+// Previews (iframes, images) reload when they leave the page, which flickers on every redraw. Element.moveBefore
+// (Chrome 133+) moves a node without that; both sides must be in the page. Moves every old preview that the new
+// nodes show again (same data-art key) into the new nodes, then removes the old nodes.
+const canMove = typeof Element !== 'undefined' && typeof Element.prototype.moveBefore === 'function';
+export function keepArt(oldNodes, newNodes) {
+  if (canMove) {
+    const pool = new Map();
+    for (const n of oldNodes) {
+      if (!(n instanceof Element) || !n.isConnected) continue;
+      for (const a of n.matches('[data-art]') ? [n] : n.querySelectorAll('[data-art]')) {
+        const list = pool.get(a.dataset.art) ?? [];
+        list.push(a); pool.set(a.dataset.art, list);
+      }
+    }
+    for (const n of newNodes) {
+      if (!(n instanceof Element) || !n.isConnected) continue;
+      for (const a of n.matches('[data-art]') ? [n] : n.querySelectorAll('[data-art]')) {
+        const old = pool.get(a.dataset.art)?.shift();
+        if (!old) continue;
+        try { a.parentNode.moveBefore(old, a); a.remove(); } catch { /* keep the fresh one */ }
+      }
+    }
+  }
+  for (const n of oldNodes) n.remove();
+}
+
+/** Like mount, but previews that stay keep running (no reload, no flicker). */
+export function remount(el, ...kids) {
+  if (!canMove || !el.isConnected) return mount(el, ...kids);
+  const old = [...el.childNodes];
+  const frag = document.createDocumentFragment();
+  add(frag, kids);
+  const fresh = [...frag.childNodes];
+  el.append(frag);
+  keepArt(old, fresh);
+  return el;
+}
+
+/** Replace one node by another, keeping its previews running. */
+export function swap(old, fresh) {
+  if (!canMove || !old.isConnected) { old.replaceWith(fresh); return fresh; }
+  old.after(fresh);
+  keepArt([old], [fresh]);
+  return fresh;
+}
+
 // Stroke icons (24 grid, wallet kit style).
 const P = {
   search: 'M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM20 20l-3.5-3.5',
