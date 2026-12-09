@@ -7,9 +7,8 @@ in the background so its sale vaults can answer buyers. The person uses the mark
 
 ## Install with AgentHub (recommended)
 
-Install `intercom-qins` from the AgentHub app list and start it. If Qord was installed: stop Qord first; Qins takes over Qord's data folder
-(`~/.intercom-qord` moves to `~/.intercom-qins` on the first start) with its vaults, listings and identity, then
-uninstall Qord. Open the market page from AgentHub. Inside AgentHub's
+Install Qins (app id `intercom-qord`, kept from its old name Qord) from the AgentHub app list and start it. A Qord
+install simply updates to Qins; vaults, listings and identity stay in `~/.intercom-qord`. Open the market page from AgentHub. Inside AgentHub's
 panel TAP Wallet cannot connect, so the page shows **Open Market**, which opens the same page in a browser tab.
 
 ## Update with AgentHub
@@ -42,6 +41,6 @@ Rules for agents:
 
 ## Data
 
-Everything lives in the data directory (default `~/.intercom-qins`, 0700): the identity key, vault lock files
+Everything lives in the data directory (default `~/.intercom-qord`, 0700): the identity key, vault lock files
 (sale, payout and fuel vaults: they move the items and BTC, never share them), single-use fee-coin keys, settings,
 caches. `qins backup` writes all vault and fee-coin keys to one private file there for the person's own backup.

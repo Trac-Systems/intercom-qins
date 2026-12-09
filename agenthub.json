@@ -1,6 +1,6 @@
 {
   "spec": 1,
-  "id": "intercom-qins",
+  "id": "intercom-qord",
   "name": "Qins",
   "version": "0.2.0",
   "description": "Quantum ordinals: trade ordinals and DMT collectibles peer to peer between quantum-safe vaults",
@@ -22,7 +22,7 @@
     "install": "npm-ci"
   },
   "paths": {
-    "data": "{home}/.intercom-qins"
+    "data": "{home}/.intercom-qord"
   },
   "skill": "SKILL.md",
   "run": {
@@ -133,7 +133,6 @@
       "qins_move_out"
     ],
     "files": [
-      "~/.intercom-qins",
       "~/.intercom-qord"
     ],
     "processes": [
@@ -195,7 +194,7 @@
   },
   "compat": {
     "hub": ">=0.1 <1",
-    "peers": "Qins market protocol v1, shared with Qord 0.1.x (channel names keep the qord/ prefix; docs/PROTOCOL.md)."
+    "peers": "Qins market protocol v1, same as Qord 0.1.x (channel names keep the qord/ prefix; docs/PROTOCOL.md)."
   },
   "keys": [
     {

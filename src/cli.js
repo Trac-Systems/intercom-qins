@@ -7,7 +7,6 @@ import { startApp, startRelay, version, NETS } from './app.js';
 import { client } from './client.js';
 import { serveMcp } from './mcp.js';
 import { TOOLS } from './tools.js';
-import { moveQordData } from './move-qord.js';
 
 const help = `qins start [--data DIR] [--net main|test] [--port PORT]
 qins stop | status | health | open [--json --for agent-hub] | mcp [--for agent-hub] | backup | verify | version
@@ -42,7 +41,7 @@ export async function main(argv) {
     bootstrap: { type: 'string', multiple: true }, 'blind-relay': { type: 'string', multiple: true },
     help: { type: 'boolean' }, json: { type: 'boolean' }, 'blind-relay-serve': { type: 'boolean' } } });
   if (!command || values.help) { console.log(help); return; }
-  const dataDir = resolve(values.data ?? process.env.QINS_DATA ?? process.env.QORD_DATA ?? join(homedir(), '.intercom-qins'));
+  const dataDir = resolve(values.data ?? process.env.QINS_DATA ?? process.env.QORD_DATA ?? join(homedir(), '.intercom-qord'));
   const out = v => console.log(JSON.stringify(v));
   const net = values.net ?? process.env.QINS_NET ?? process.env.QORD_NET ?? 'main';
   switch (command) {
@@ -51,8 +50,6 @@ export async function main(argv) {
       const bootstrap = values.bootstrap?.flatMap(x => x.split(','));
       const blindRelays = values['blind-relay']?.flatMap(x => x.split(','));
       if (blindRelays?.some(k => !/^[a-f0-9]{64}$/.test(k))) throw new Error('Invalid blind relay key');
-      const moved = moveQordData(dataDir);
-      if (moved) console.error(new Date().toISOString(), `Qord is now Qins: moved ${moved.from} to ${moved.to}`);
       const app = await startApp({ dataDir, net, port: port(values.port) ?? 7435, swarmPort: port(values['swarm-port']), bootstrap, blindRelays, blindRelayServe: values['blind-relay-serve'], onStopped: () => process.exit(0) });
       const stop = () => app.close().then(() => process.exit(0));
       process.once('SIGINT', stop); process.once('SIGTERM', stop);
@@ -94,7 +91,7 @@ export async function main(argv) {
     }
     case 'verify': {
       const m = JSON.parse(readFileSync(new URL('../agenthub.json', import.meta.url), 'utf8'));
-      if (m.spec !== 1 || m.id !== 'intercom-qins' || m.version !== version || m.toolPrefix !== 'qins') throw new Error('Inconsistent runtime manifest');
+      if (m.spec !== 1 || m.id !== 'intercom-qord' || m.version !== version || m.toolPrefix !== 'qins') throw new Error('Inconsistent runtime manifest');
       const { makeWasmFilter } = await import('@qins/vault-core/src/grind.js');
       const { PinLock, LEVELS, Tx, SEQ_NO_RELATIVE, gateJob } = await import('@qins/vault-core');
       const lock = PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4);

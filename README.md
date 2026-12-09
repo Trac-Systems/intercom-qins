@@ -1,6 +1,7 @@
 # intercom-qins
 
-Qins was called Qord (`intercom-qord`) up to 0.1.19. The first start moves `~/.intercom-qord` to `~/.intercom-qins`.
+Qins was called Qord up to 0.1.19. It updates Qord in place: the AgentHub app id (`intercom-qord`) and the data
+folder (`~/.intercom-qord`) keep their names, so vaults, listings and identity stay where they are.
 
 **Quantum ordinals**: a peer-to-peer market for ordinals and DMT collectibles that sit in quantum-safe PQSB vaults
 (the TAP Wallet vault script). Each trade is ONE Bitcoin transaction between a buyer and a seller. No custodian, no
