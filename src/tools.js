@@ -142,7 +142,11 @@ export async function callTool(market, caller, name, args = {}) {
     }
     case 'item': {
       const l = market.book.get(args.id) ?? market.book.byItem(args.id);
-      if (l) return { item: l.item, listing: market.listingView(l), history: market.stats?.activity({ item: l.item?.id, limit: 20 }) ?? [] };
+      if (l) {
+        // A listing whose coin check is still waiting has no description yet: describe the item from its id.
+        const item = l.item ?? await describeItem(market, l.items[0].id);
+        return { item, listing: market.listingView(l), history: market.stats?.activity({ item: item.id, limit: 20 }) ?? [] };
+      }
       const c = await market.collections.classify(args.id).catch(() => null);
       const meta = await market.chain.inscription(args.id).catch(() => null);
       if (!meta) throw err('not_found', 'unknown item');

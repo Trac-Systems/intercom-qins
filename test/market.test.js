@@ -291,3 +291,35 @@ test('a reservation needs a confirming coin that covers the price, one coin per 
     for (const X of [S, B]) { await X.market.close(); await X.transport.close?.(); rmSync(X.dataDir, { recursive: true, force: true }); }
   }
 });
+
+test('a listing whose coin check hit a network error is checked again, and its item page works meanwhile', { timeout: 60_000 }, async () => {
+  const hub = createMemoryHub(), chain = fakeChain('test');
+  const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
+  let failures = 2;
+  // The buyer's chain reader fails twice (like one mempool.space request failing right after a restart).
+  const flaky = new Proxy(chain, { get(target, key) {
+    if (key === 'itemsAt') return async (...args) => { if (failures-- > 0) throw new Error('HTTP request failed'); return target.itemsAt(...args); };
+    const value = target[key];
+    return typeof value === 'function' ? value.bind(target) : value;
+  } });
+  const S = node(hub, chain, root, 's'), B = node(hub, flaky, root, 'b');
+  B.market.book.retryMs = 50;
+  try {
+    await S.market.start(); await B.market.start();
+    const { vaultId, address } = S.market.vaults.create();
+    chain.fund(address, 10_000, ['cd'.repeat(32) + 'i0']);
+    await S.market.vaults.refresh();
+    const payout = bitcoin.payments.p2wpkh({ pubkey: Buffer.from(ecc.pointFromScalar(Buffer.alloc(32, 7), true)), network: bitcoin.networks.testnet }).address;
+    const { listing } = await S.market.list({ vaultId, price: 50_000, payout });
+    await until(() => B.market.book.get(listing.id)?.verifyError === 'unavailable', 'first check failed');
+    const waiting = await callTool(B.market, { kind: 'owner' }, 'item', { id: listing.id });
+    assert.equal(waiting.item.id, 'cd'.repeat(32) + 'i0', 'the item page has its item while the check waits');
+    await until(() => B.market.book.get(listing.id)?.verified === true, 'listing verified after the retries');
+    assert.ok(failures < 0, 'both failures were hit');
+    assert.ok(B.market.book.listings({}).some(l => l.id === listing.id), 'the listing shows in the market again');
+  } finally {
+    await S.market.close(); await B.market.close();
+    await S.transport.close?.(); await B.transport.close?.();
+    rmSync(S.dataDir, { recursive: true, force: true }); rmSync(B.dataDir, { recursive: true, force: true });
+  }
+});

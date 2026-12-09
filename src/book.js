@@ -36,8 +36,9 @@ export class Book {
   #delisted = new Map();      // id -> seq at delist
   #checks = [];               // ids waiting for a chain check
   #checking = false;
-  constructor({ net, chain, collections, stats, log = () => {}, onChange = () => {}, self }) {
-    Object.assign(this, { net, chain, collections, stats, log, onChange, self });
+  #retries = new Map();       // id -> timer of a check retried after a network error
+  constructor({ net, chain, collections, stats, log = () => {}, onChange = () => {}, self, retryMs = 30_000 }) {
+    Object.assign(this, { net, chain, collections, stats, log, onChange, self, retryMs });
   }
 
   /** One envelope from the book channel. */
@@ -104,6 +105,21 @@ export class Book {
     this.onChange('book');
   }
 
+  /** A check that failed on a network error is tried again: 30 s, 1, 2, 4, 8 min, then every 10 min. Without this one
+   *  failed request after a restart hid the listing on this node until the seller listed it again. */
+  #retry(id, row) {
+    if (this.#retries.has(id)) return;
+    row.tries = (row.tries ?? 0) + 1;
+    const wait = Math.min(this.retryMs * 2 ** (row.tries - 1), RECHECK);
+    const timer = setTimeout(() => {
+      this.#retries.delete(id);
+      const now = this.#rows.get(id);
+      if (now && now.verified !== true) this.#queueCheck(id);
+    }, wait);
+    timer.unref?.();
+    this.#retries.set(id, timer);
+  }
+
   #queueCheck(id) {
     if (!this.#checks.includes(id)) this.#checks.push(id);
     if (!this.#checking) this.#drain();
@@ -134,9 +150,13 @@ export class Book {
           row.verified = !error; row.verifyError = error; row.checkedAt = Date.now();
           if (!error && !row.item) row.item = await this.#describe(row).catch(e => { this.log(`classify ${row.items[0].id}: ${e.message}`); return null; });
           if (error === 'spent') this.#rows.delete(id);
+          row.tries = 0;
         } catch (error) {
           row.verifyError = 'unavailable'; this.log(`check ${row.outpoint}: ${error.message}`);
           if (error.code === 'rate_limited') { this.#checks.unshift(id); await new Promise(r => setTimeout(r, 30_000)); }
+          else this.#retry(id, row);
+          // The item page still needs the item while the coin check waits for its retry.
+          if (!row.item) row.item = await this.#describe(row).catch(() => null);
         }
         this.onChange('book');
       }
@@ -208,6 +228,7 @@ export class Book {
       const p = this.presence(row.seller);
       if (now - Math.max(row.seen, p.s?.lastHb ?? 0) > 24 * 3600_000) { this.#rows.delete(id); continue; }
       if (row.verified && now - row.checkedAt > 6 * RECHECK && p.online) this.#queueCheck(id);
+      else if (row.verifyError === 'unavailable' && !this.#retries.has(id)) this.#queueCheck(id);
     }
   }
 

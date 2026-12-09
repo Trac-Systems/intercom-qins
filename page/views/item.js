@@ -7,7 +7,8 @@ import { tool } from '../api.js';
 import { get, inCart, toggleCart, on } from '../lib/store.js';
 
 function content(res, close) {
-  const { item, listing: l, history } = res;
+  const { listing: l, history = [] } = res;
+  const item = res.item ?? { id: '', attrs: [] };
   const buyBox = h('div.buybox');
   const paintBuy = () => {
     if (!l) { mount(buyBox, h('div.bb-top', h('span.dim', 'Not listed'))); return; }

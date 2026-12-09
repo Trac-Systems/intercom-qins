@@ -2,7 +2,7 @@
   "spec": 1,
   "id": "intercom-qord",
   "name": "Qins",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Quantum ordinals: trade ordinals and DMT collectibles peer to peer between quantum-safe vaults",
   "toolPrefix": "qins",
   "icon": "page/logo.svg",
@@ -14,7 +14,7 @@
   "source": {
     "type": "github",
     "repo": "Trac-Systems/intercom-qins",
-    "tag": "v0.2.1",
+    "tag": "v0.2.2",
     "sha256": "TO_BE_FILLED_BY_RELEASE_PACK"
   },
   "runtime": {
