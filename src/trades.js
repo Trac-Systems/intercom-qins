@@ -3,7 +3,7 @@
 // All messages of a trade travel sealed on the seller's channel qord/v1/t/<seller>.
 import { randomBytes } from 'node:crypto';
 import * as bitcoin from 'bitcoinjs-lib';
-import { Tx } from '@qord/vault-core';
+import { Tx } from '@qins/vault-core';
 import { buildTrade, toPsbt, checkSkeleton, checkBuyerSigned, finalTx, scriptType, feeFor, DUST, MAX_RESERVE, networkOf } from './tradetx.js';
 import { feeAddressFor, feeAddressesOk } from './feeaddr.js';
 

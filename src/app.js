@@ -51,7 +51,7 @@ export async function startApp({ dataDir, net = 'main', port, swarmPort, bootstr
       release();
     })();
     http = await serve(market, { port, dataDir, stop: () => close().then(() => onStopped?.()) });
-    log(`qord ${version} on ${net}: http://127.0.0.1:${http.port}/ identity ${market.self.slice(0, 12)}…`);
+    log(`qins ${version} on ${net}: http://127.0.0.1:${http.port}/ identity ${market.self.slice(0, 12)}…`);
     return { market, http, transport, close };
   } catch (error) {
     try { await market?.close(); } catch {}
@@ -71,7 +71,7 @@ export async function startRelay({ dataDir, swarmPort, bootstrap, log = m => con
   for (const ch of ['qord/v1/ctl', 'qord/v1/book/main', 'qord/v1/book/test']) {
     await transport.join(ch, ch.endsWith('ctl') ? { maxReceiveBytes: 65536 } : { maxReceiveBytes: 8192, powDifficulty: 10 });
   }
-  log(`qord relay ${version}: swarm key ${transport.swarmPublicKey}`);
+  log(`qins relay ${version}: swarm key ${transport.swarmPublicKey}`);
   const timer = setInterval(() => log(`relay: peers ${transport.peerCount()} ${JSON.stringify(transport.relayStats?.() ?? {})}`), 10 * 60_000);
   timer.unref();
   return { transport, close: async () => { clearInterval(timer); await transport.close(); release(); } };

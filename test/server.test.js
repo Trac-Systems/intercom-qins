@@ -18,7 +18,7 @@ function fakeMarket() {
 }
 
 test('ticket login, session cookie, agent token, owner-only tools, host and origin checks', async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'qord-srv-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'qins-srv-'));
   let http;
   try {
     http = await serve(fakeMarket(), { port: 0, dataDir, stop: () => {} });

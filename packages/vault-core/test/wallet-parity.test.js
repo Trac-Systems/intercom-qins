@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import * as js from '../src/index.js';
 
-const WALLET = process.env.QORD_WALLET_CORE ?? '/Applications/MAMP/htdocs/tap-indexer/upgrade/tap-wallet-wt-redesign/src/vault/core';
+const WALLET = process.env.QINS_WALLET_CORE ?? '/Applications/MAMP/htdocs/tap-indexer/upgrade/tap-wallet-wt-redesign/src/vault/core';
 const seeded = seed => { let x = seed >>> 0; return len => Uint8Array.from({ length: len }, () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x >>> 24; }); };
 
 test('same lock, script, digests and witness as the wallet core', { skip: !existsSync(WALLET + '/lock.ts') }, async () => {

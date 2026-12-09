@@ -1,4 +1,4 @@
-// qord market page: boot, router, top bar.
+// qins market page: boot, router, top bar.
 import { h, icon, mount } from './lib/dom.js';
 import { initTips, toast, overlay, copyField, tip } from './lib/ui.js';
 import { short, btc, sats, num, say } from './lib/fmt.js';
@@ -145,7 +145,7 @@ function topbar() {
 
   return h('header.top',
     h('div.top-row',
-      h('a.logo', { href: '#/', 'aria-label': 'Qord home' }, h('img', { src: 'logo.svg', alt: '' }), h('span', 'Qord')),
+      h('a.logo', { href: '#/', 'aria-label': 'Qins home' }, h('img', { src: 'logo.svg', alt: '' }), h('span', 'Qins')),
       h('nav.tabs-main', Object.values(navEls)),
       search,
       h('div.sp'),
@@ -259,7 +259,7 @@ async function boot() {
   const app = document.getElementById('app');
   mount(app, topbar(), h('main#main'));
   let warned = false;
-  window.addEventListener('qord:unauthorized', () => { if (!warned) { warned = true; toast('This page was logged out (the market app restarted). Open the market again from AgentHub.', 'bad'); } });
+  window.addEventListener('qins:unauthorized', () => { if (!warned) { warned = true; toast('This page was logged out (the market app restarted). Open the market again from AgentHub.', 'bad'); } });
   if (!inFrame) wallet.detect();
   await refreshStatus();
   events(fanout, (live) => set({ live }));

@@ -21,7 +21,7 @@ async function post(path, body) {
   let j;
   try { j = await r.json(); } catch { throw new ApiError('http_' + r.status, `The app answered ${r.status}`); }
   if (!j.ok) {
-    if (j.error?.code === 'unauthorized') window.dispatchEvent(new CustomEvent('qord:unauthorized'));
+    if (j.error?.code === 'unauthorized') window.dispatchEvent(new CustomEvent('qins:unauthorized'));
     throw new ApiError(j.error?.code || 'error', j.error?.message);
   }
   return j.data;
@@ -37,7 +37,7 @@ export async function status() {
   const r = await fetch('/api/v1/status', { credentials: 'same-origin' });
   const j = await r.json();
   if (!j.ok) {
-    if (j.error?.code === 'unauthorized') window.dispatchEvent(new CustomEvent('qord:unauthorized'));
+    if (j.error?.code === 'unauthorized') window.dispatchEvent(new CustomEvent('qins:unauthorized'));
     throw new ApiError(j.error?.code, j.error?.message);
   }
   return j.data;

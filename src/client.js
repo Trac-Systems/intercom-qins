@@ -17,7 +17,7 @@ export function client(dataDir, { kind = 'agent', id = kind === 'agent' ? 'defau
       const expected = proof(digest(token), port, kind, id, nonce);
       if (typeof reply !== 'string' || !/^[a-f0-9]{64}$/u.test(reply) || !timingSafeEqual(Buffer.from(reply, 'hex'), Buffer.from(expected, 'hex'))) throw Error('proof');
     } catch {
-      throw Object.assign(new Error('qord is not running (or this local credential is unavailable)'), { code: 'unavailable' });
+      throw Object.assign(new Error('qins is not running (or this local credential is unavailable)'), { code: 'unavailable' });
     }
     const res = await fetch(base + route, { method, redirect: 'error', signal: AbortSignal.timeout(60_000),
       headers: { authorization: 'Bearer ' + token, ...(body !== undefined && { 'content-type': 'application/json' }) },

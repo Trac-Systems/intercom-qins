@@ -11,7 +11,7 @@ const now = Date.UTC(2026, 11, 6, 12, 30);
 
 function setup(t) {
   t.mock.method(Date, 'now', () => now);
-  const dataDir = mkdtempSync(join(tmpdir(), 'qord-stats-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'qins-stats-'));
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
   return { dataDir, stats: createStats({ dataDir }) };
 }

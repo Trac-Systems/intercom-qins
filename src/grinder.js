@@ -1,9 +1,9 @@
 // The grind queue: one vault search at a time on all grinding threads; ETA from the measured rate.
 import { availableParallelism } from 'node:os';
-import { search, nodeFilter } from '@qord/vault-core';
+import { search, nodeFilter } from '@qins/vault-core';
 
 export function defaultThreads(env = process.env) {
-  const asked = Number(env.QORD_GRIND_THREADS);
+  const asked = Number(env.QINS_GRIND_THREADS);
   if (Number.isSafeInteger(asked) && asked > 0) return Math.min(asked, 64);
   return Math.max(1, Math.floor(availableParallelism() * 0.75));
 }

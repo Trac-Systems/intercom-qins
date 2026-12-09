@@ -1,6 +1,6 @@
 {
-  "name": "intercom-qord",
-  "version": "0.1.19",
+  "name": "intercom-qins",
+  "version": "0.2.0",
   "private": true,
   "description": "Quantum ordinals: peer-to-peer trading of ordinals and DMT collectibles between quantum-safe vaults on Intercom",
   "type": "module",
@@ -12,10 +12,10 @@
     "packages/*"
   ],
   "bin": {
-    "qord": "bin/qord.js"
+    "qins": "bin/qins.js"
   },
   "scripts": {
-    "start": "node bin/qord.js start",
+    "start": "node bin/qins.js start",
     "test": "node --test --test-concurrency=1 \"packages/*/test/**/*.test.js\" \"test/**/*.test.js\""
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-// @qord/vault-core: the TAP Wallet PQSB vault core (src/vault/core of tap-wallet-extension-next, type-stripped,
+// @qins/vault-core: the TAP Wallet PQSB vault core (src/vault/core of tap-wallet-extension-next, type-stripped,
 // byte-identical behaviour) plus a Node grinder on worker threads.
 export * from './bytes.js';
 export * from './ecc.js';

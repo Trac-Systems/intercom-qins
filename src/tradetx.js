@@ -3,7 +3,7 @@
 // witness. bitcoinjs-lib handles PSBTs and signature checks; vault-core handles the vault input.
 import * as bitcoin from 'bitcoinjs-lib';
 import ecc from '@bitcoinerlab/secp256k1';
-import { Tx, fromHex, hex } from '@qord/vault-core';
+import { Tx, fromHex, hex } from '@qins/vault-core';
 
 bitcoin.initEccLib(ecc);
 

@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import * as bitcoin from 'bitcoinjs-lib';
 import ecc from '@bitcoinerlab/secp256k1';
 import { MemoryTransport, createMemoryHub, keyFromSeed } from '@gator/net';
-import { PinLock, LEVELS } from '@qord/vault-core';
+import { PinLock, LEVELS } from '@qins/vault-core';
 import { Market } from '../src/market.js';
 import { callTool } from '../src/tools.js';
 import { fakeChain, fakeCollections, memStats } from './helpers/fake-chain.js';
@@ -17,7 +17,7 @@ bitcoin.initEccLib(ecc);
 test('split_coins frees BTC from coins marked spendable and keeps every inscription at the payer address', async () => {
   const hub = createMemoryHub(), chain = fakeChain('test');
   const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
-  const dataDir = mkdtempSync(join(tmpdir(), 'qord-free-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'qins-free-'));
   const wallet = keyFromSeed(randomBytes(32).toString('hex'));
   const market = new Market({ dataDir, net: 'test', transport: new MemoryTransport({ hub, wallet, skipPow: true, rootKey: root }), wallet,
     chain, collections: fakeCollections(), stats: memStats(), rootKey: root, threads: 1, lockFactory: () => PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4) });
@@ -58,7 +58,7 @@ test('split_coins frees BTC from coins marked spendable and keeps every inscript
 test('own book messages reach our own book; heartbeats without news are quiet; a sent item shows as incoming at once', async () => {
   const hub = createMemoryHub(), chain = fakeChain('test');
   const root = keyFromSeed(randomBytes(32).toString('hex')).publicKey.toString('hex');
-  const dataDir = mkdtempSync(join(tmpdir(), 'qord-own-'));
+  const dataDir = mkdtempSync(join(tmpdir(), 'qins-own-'));
   const wallet = keyFromSeed(randomBytes(32).toString('hex'));
   const market = new Market({ dataDir, net: 'test', transport: new MemoryTransport({ hub, wallet, skipPow: true, rootKey: root }), wallet,
     chain, collections: fakeCollections(), stats: memStats(), rootKey: root, threads: 1, lockFactory: () => PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4) });

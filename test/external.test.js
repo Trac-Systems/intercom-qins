@@ -63,7 +63,7 @@ test('sources: only https on github.io or raw.githubusercontent.com, valid slugs
 });
 
 test('reads sources at runtime, caches them, refreshes with the ETag and keeps the last copy when offline', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'qord-ext-'));
+  const dir = mkdtempSync(join(tmpdir(), 'qins-ext-'));
   try {
     const calls = [];
     let online = true;

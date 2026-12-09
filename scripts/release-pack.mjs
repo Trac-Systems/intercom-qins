@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 
 const root = resolve(import.meta.dirname, '..');
 const paths = [
-  'README.md', 'LICENSE.md', 'SKILL.md', 'agenthub.json', 'package.json', 'package-lock.json', 'bin/qord.js',
+  'README.md', 'LICENSE.md', 'SKILL.md', 'agenthub.json', 'package.json', 'package-lock.json', 'bin/qins.js',
   'src', 'docs/API.md', 'docs/PROTOCOL.md', 'page',
   ':(top,glob)packages/*/package.json',
   ':(top,glob)packages/*/src/**/*.js', 'packages/vault-core/src/grind.wasm', 'packages/vault-core/wasm-src/Cargo.toml',
@@ -40,7 +40,7 @@ export function packRelease(output) {
     lock.packages[''].version !== version || manifest.version !== version || manifest.source.tag !== 'v' + version) {
     throw new Error('Package, lockfile and manifest versions must agree');
   }
-  const asset = 'intercom-qord-' + version + '.tgz';
+  const asset = 'intercom-qins-' + version + '.tgz';
   mkdirSync(output, { recursive: true });
   const temp = mkdtempSync(join(output, '.pack-'));
   try {

@@ -30,7 +30,7 @@ class ApiError extends Error { constructor(code, message) { super(message); this
 const need = (ok, code, message) => { if (!ok) throw new ApiError(code, message); };
 
 export function proof(hash, port, kind, id, challenge) {
-  return createHmac('sha256', hash).update(['qord/http/v1', String(port), kind, id, challenge].join('\n')).digest('hex');
+  return createHmac('sha256', hash).update(['qins/http/v1', String(port), kind, id, challenge].join('\n')).digest('hex');
 }
 
 /** Hosts the page may show art from (sandboxed iframes and images). */
@@ -116,7 +116,7 @@ export async function serve(market, { port = 7433, dataDir, stop, hubOrigin = pr
     res.setHeader('cross-origin-resource-policy', embedder ? 'same-site' : 'same-origin');
     try {
       const host = req.headers.host;
-      need(host === '127.0.0.1:' + bound || host === 'localhost:' + bound, 'bad_host', 'Use the qord loopback origin');
+      need(host === '127.0.0.1:' + bound || host === 'localhost:' + bound, 'bad_host', 'Use the qins loopback origin');
       const origin = 'http://' + host;
       need(!req.headers.origin || req.headers.origin === origin, 'forbidden', 'Cross-origin request refused');
       need(typeof req.url === 'string' && req.url.startsWith('/') && !req.url.startsWith('//'), 'invalid_argument', 'Invalid request target');
@@ -189,7 +189,7 @@ export async function serve(market, { port = 7433, dataDir, stop, hubOrigin = pr
   });
   await new Promise((done, fail) => { server.once('error', fail); server.listen(port, '127.0.0.1', () => { server.off('error', fail); done(); }); });
   bound = server.address().port;
-  cookieName = 'qord_session_' + bound;
+  cookieName = 'qins_session_' + bound;
   for (const [kind, token] of Object.entries(tokens)) writePrivate(join(dataDir, TOKEN_FILES[kind]), token + '\n');
   writePrivate(join(dataDir, 'control.json'), JSON.stringify({ port: bound, pid: process.pid }) + '\n');
   market.on('change', changed);

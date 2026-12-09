@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import * as bitcoin from 'bitcoinjs-lib';
-import { listingProof, signListing, Tx, hex, fromHex, canonical } from '@qord/vault-core';
+import { listingProof, signListing, Tx, hex, fromHex, canonical } from '@qins/vault-core';
 import { ROOT_KEY } from '@gator/bundle/src/root-key.js';
 import { Book, listingId, HB_EVERY, ANNOUNCE_EVERY, OTHER } from './book.js';
 import { Vaults } from './vaults.js';

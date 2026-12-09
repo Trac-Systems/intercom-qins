@@ -55,7 +55,7 @@ export function acquireLock(dataDir) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       const pid = Number(readFileSync(file, 'utf8'));
-      if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) throw new Error('qord is already running for ' + dataDir);
+      if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) throw new Error('qins is already running for ' + dataDir);
       rmSync(file, { force: true });
     }
   }

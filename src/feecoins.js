@@ -1,7 +1,7 @@
 // Fee coins: single-use P2WPKH keys of the app that pay the network fee of a move when the item's coin carries no fee
 // reserve. Each key receives ONE coin (made by a spend of one of the app's BTC vaults, or as the change of an earlier
 // fee coin) and is spent once: only its key hash is on chain until the move that spends it, so at rest it is as safe as
-// a vault. Kept in dataDir/keys/fee-coins.json (0600); `qord backup` includes them.
+// a vault. Kept in dataDir/keys/fee-coins.json (0600); `qins backup` includes them.
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import * as bitcoin from 'bitcoinjs-lib';

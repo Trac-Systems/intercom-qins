@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "qord-grind"
+name = "qins-grind"
 version = "0.1.0"

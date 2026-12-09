@@ -101,7 +101,7 @@ export function createCollections({ chain, net = 'main', cacheDir, http = create
     };
   }
 
-  // A collection published outside qord (see external.js): name and icon from its source.
+  // A collection published outside qins (see external.js): name and icon from its source.
   function dmtDescriptor(slug) {
     const collection = { slug, name: slug.toUpperCase(), kind: 'dmt', verified: 'onchain' };
     const source = external?.source(slug);

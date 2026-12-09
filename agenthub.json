@@ -1,19 +1,19 @@
 {
   "spec": 1,
-  "id": "intercom-qord",
-  "name": "Qord",
-  "version": "0.1.19",
+  "id": "intercom-qins",
+  "name": "Qins",
+  "version": "0.2.0",
   "description": "Quantum ordinals: trade ordinals and DMT collectibles peer to peer between quantum-safe vaults",
-  "toolPrefix": "qord",
+  "toolPrefix": "qins",
   "icon": "page/logo.svg",
   "publisher": {
     "name": "Trac Systems"
   },
-  "homepage": "https://github.com/Trac-Systems/intercom-qord",
+  "homepage": "https://github.com/Trac-Systems/intercom-qins",
   "license": "MIT",
   "source": {
     "type": "github",
-    "repo": "Trac-Systems/intercom-qord",
+    "repo": "Trac-Systems/intercom-qins",
     "tag": "v0.1.19",
     "sha256": "TO_BE_FILLED_BY_RELEASE_PACK"
   },
@@ -22,14 +22,14 @@
     "install": "npm-ci"
   },
   "paths": {
-    "data": "{home}/.intercom-qord"
+    "data": "{home}/.intercom-qins"
   },
   "skill": "SKILL.md",
   "run": {
     "start": {
       "argv": [
         "{node}",
-        "{app}/bin/qord.js",
+        "{app}/bin/qins.js",
         "start",
         "--data",
         "{data}"
@@ -39,7 +39,7 @@
     "stop": {
       "argv": [
         "{node}",
-        "{app}/bin/qord.js",
+        "{app}/bin/qins.js",
         "stop",
         "--data",
         "{data}"
@@ -48,7 +48,7 @@
     "status": {
       "argv": [
         "{node}",
-        "{app}/bin/qord.js",
+        "{app}/bin/qins.js",
         "status",
         "--data",
         "{data}"
@@ -62,7 +62,7 @@
     "health": {
       "argv": [
         "{node}",
-        "{app}/bin/qord.js",
+        "{app}/bin/qins.js",
         "health",
         "--data",
         "{data}"
@@ -74,7 +74,7 @@
     "transport": "stdio",
     "argv": [
       "{node}",
-      "{app}/bin/qord.js",
+      "{app}/bin/qins.js",
       "mcp",
       "--data",
       "{data}",
@@ -86,7 +86,7 @@
   "dashboard": {
     "ticket": [
       "{node}",
-      "{app}/bin/qord.js",
+      "{app}/bin/qins.js",
       "open",
       "--data",
       "{data}",
@@ -125,14 +125,15 @@
     ],
     "money": true,
     "moneyTools": [
-      "qord_buy",
-      "qord_buy_many",
-      "qord_sweep",
-      "qord_list",
-      "qord_reprice",
-      "qord_move_out"
+      "qins_buy",
+      "qins_buy_many",
+      "qins_sweep",
+      "qins_list",
+      "qins_reprice",
+      "qins_move_out"
     ],
     "files": [
+      "~/.intercom-qins",
       "~/.intercom-qord"
     ],
     "processes": [
@@ -168,7 +169,7 @@
         "label": "Verify local runtime",
         "argv": [
           "{node}",
-          "{app}/bin/qord.js",
+          "{app}/bin/qins.js",
           "verify"
         ],
         "expect": "verified"
@@ -177,7 +178,7 @@
         "label": "App answers",
         "argv": [
           "{node}",
-          "{app}/bin/qord.js",
+          "{app}/bin/qins.js",
           "health",
           "--data",
           "{data}"
@@ -194,12 +195,12 @@
   },
   "compat": {
     "hub": ">=0.1 <1",
-    "peers": "qord protocol v1 (docs/PROTOCOL.md)."
+    "peers": "Qins market protocol v1, shared with Qord 0.1.x (channel names keep the qord/ prefix; docs/PROTOCOL.md)."
   },
   "keys": [
     {
       "id": "identity",
-      "label": "qord identity (signs your market messages)",
+      "label": "Qins identity (signs your market messages)",
       "kind": "network-identity",
       "files": [
         "{data}/keys/peer.json"

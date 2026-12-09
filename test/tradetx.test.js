@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as bitcoin from 'bitcoinjs-lib';
 import ecc from '@bitcoinerlab/secp256k1';
-import { PinLock, LEVELS, search, jsFilter, Tx, hex } from '@qord/vault-core';
+import { PinLock, LEVELS, search, jsFilter, Tx, hex } from '@qins/vault-core';
 import { buildTrade, toPsbt, checkSkeleton, checkBuyerSigned, finalTx, scriptType, MIN_KEEP } from '../src/tradetx.js';
 import { validList } from '../src/book.js';
 

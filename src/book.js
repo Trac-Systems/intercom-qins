@@ -1,7 +1,7 @@
 // The order book: listings other apps announce on qord/v1/book/<net>, checked before they are shown (listing proof,
 // vault-key signature, the coin on chain with exactly the announced items), with seller presence from heartbeats.
 import { createHash } from 'node:crypto';
-import { verifyListingProof, verifyListingSig } from '@qord/vault-core';
+import { verifyListingProof, verifyListingSig } from '@qins/vault-core';
 import { MIN_KEEP } from './tradetx.js';
 
 export const HB_EVERY = 60_000;

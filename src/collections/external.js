@@ -1,7 +1,7 @@
-// Collections are outside assets. qord reads each collection's own published metadata at runtime, in the common
+// Collections are outside assets. qins reads each collection's own published metadata at runtime, in the common
 // ordinals collection format: [{id, meta: {name, attributes: [{trait_type, value}], image | collection_page_img_url}}].
 // Which sources exist comes from the root-signed market config (collectionSources), so new or changed collections
-// never need a qord release. Files are cached on disk and refreshed with ETags; a failed refresh keeps the last copy.
+// never need a qins release. Files are cached on disk and refreshed with ETags; a failed refresh keeps the last copy.
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 

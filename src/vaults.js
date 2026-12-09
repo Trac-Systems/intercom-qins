@@ -2,7 +2,7 @@
 // The lock files hold the secrets that move the items: they never leave this directory except through `backup`.
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { PinLock } from '@qord/vault-core';
+import { PinLock } from '@qins/vault-core';
 import { listJson, readJson, writeJson, writePrivate } from './files.js';
 
 export const SALE_LEVEL = 80;

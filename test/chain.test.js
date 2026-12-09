@@ -36,7 +36,7 @@ function fixtureFetch(overrides = new Map(), calls = []) {
 }
 
 async function cacheDirectory(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'qord-chain-'));
+  const directory = await mkdtemp(join(tmpdir(), 'qins-chain-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
 }

@@ -1,6 +1,6 @@
 # Local API (v1)
 
-The app listens on 127.0.0.1 only. The page (opened with a one-time ticket, `qord open`) and agents (MCP) call the
+The app listens on 127.0.0.1 only. The page (opened with a one-time ticket, `qins open`) and agents (MCP) call the
 same tools: `POST /api/v1/tools/<name>` with a JSON object (a page session can mint a ticket for a new tab with `POST /api/v1/ticket` → `{url}`); the answer is `{"ok":true,"data":…}` or
 `{"ok":false,"error":{"code","message"}}`. `GET /api/v1/status` returns the status tool's data. `GET /api/v1/events`
 is a server-sent event stream: `change` events carry `{"areas":["book","trades","vaults","config","status"],"revision"}`.

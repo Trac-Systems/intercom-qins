@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import * as bitcoin from 'bitcoinjs-lib';
 import ecc from '@bitcoinerlab/secp256k1';
 import { MemoryTransport, createMemoryHub, keyFromSeed } from '@gator/net';
-import { PinLock, LEVELS } from '@qord/vault-core';
+import { PinLock, LEVELS } from '@qins/vault-core';
 import { Market } from '../src/market.js';
 import { callTool } from '../src/tools.js';
 import { fakeChain, fakeCollections, memStats } from './helpers/fake-chain.js';
@@ -16,7 +16,7 @@ import { fakeChain, fakeCollections, memStats } from './helpers/fake-chain.js';
 const testLock = () => PinLock.generate(LEVELS[80][0].map(() => 59), 79, 4);
 const until = async (check, what, ms = 20_000) => { const end = Date.now() + ms; while (!(await check())) { if (Date.now() > end) assert.fail('timed out: ' + what); await delay(25); } };
 
-function node(hub, chain, root, name, { dataDir = mkdtempSync(join(tmpdir(), 'qord-' + name + '-')), seed = randomBytes(32).toString('hex') } = {}) {
+function node(hub, chain, root, name, { dataDir = mkdtempSync(join(tmpdir(), 'qins-' + name + '-')), seed = randomBytes(32).toString('hex') } = {}) {
   const wallet = keyFromSeed(seed);
   const transport = new MemoryTransport({ hub, wallet, skipPow: true, rootKey: root });
   const stats = memStats();

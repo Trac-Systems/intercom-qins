@@ -69,7 +69,7 @@ export async function signTrades(psbtsB64, payers = []) {
   return out.map(hexToB64);
 }
 
-// Coins whose inscription the person marked spendable in TAP Wallet ("txid:vout"). qord frees their BTC with
+// Coins whose inscription the person marked spendable in TAP Wallet ("txid:vout"). qins frees their BTC with
 // split_coins only when plain BTC is short; each inscription stays at the person's address. TAP Wallet's coin list
 // can take minutes on wallets with many DMT mints, so callers ask only when plain BTC is short, and give up after `ms`.
 export async function markedCoins(ms = 20_000) {

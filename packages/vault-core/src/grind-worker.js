@@ -7,7 +7,7 @@ parentPort.on('message', ({ id, key: k, job, start, count }) => {
   try {
     if (k !== key) {
       if (!job) throw new Error('job missing');
-      run = (process.env.QORD_GRIND_JS ? null : makeWasmFilter(job)) ?? makeFilter(job); key = k;
+      run = (process.env.QINS_GRIND_JS ? null : makeWasmFilter(job)) ?? makeFilter(job); key = k;
     }
     parentPort.postMessage({ id, hits: run(start, count) });
   } catch (error) {

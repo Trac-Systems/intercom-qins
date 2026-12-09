@@ -1,4 +1,7 @@
-# intercom-qord protocol v1
+# intercom-qins protocol v1
+
+Qins was called Qord up to 0.1.19. The protocol is unchanged: channel names and the listing proof domain keep the
+`qord/` prefix, so Qins and Qord 0.1.x peers share one order book and every existing listing stays valid.
 
 Peer-to-peer trading of ordinals and DMT collectibles that sit in quantum-safe PQSB vaults (the TAP Wallet vault
 script, `packages/vault-core`). Every trade is ONE Bitcoin transaction between a buyer and a seller. There is no
@@ -101,11 +104,11 @@ Without it, `feeAddress[net]`.
 
 ### Collections are outside assets
 
-qord never ships collection data. Each collection publishes its own metadata in the common ordinals format
+qins never ships collection data. Each collection publishes its own metadata in the common ordinals format
 (`[{id, meta: {name, attributes: [{trait_type, value}], image | collection_page_img_url}}]`), and `collectionSources`
 in the signed config says where (https on `*.github.io` or `raw.githubusercontent.com`; GibNat is the built-in default).
 Apps read every source at runtime, cache it, refresh it every 6 hours with its ETag and keep the last copy when a source
-is unreachable. New or changed collections therefore never need a qord release. A DMT source applies only to verified
+is unreachable. New or changed collections therefore never need a qins release. A DMT source applies only to verified
 mints of its ticker (TAP reader mint holder and matching deployment, as for every DMT ticker); an ordinals source
 groups the listed inscription ids into one collection. Items get the published name, traits (per-trait rarity labels
 hidden), image (renderer or inscription as fallback) and a rarity rank from the traits: statistical rarity, the
