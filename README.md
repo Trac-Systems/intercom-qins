@@ -1,3 +1,5 @@
+> **Start here if you are continuing the work:** [AGENT_HANDOVER.md](AGENT_HANDOVER.md). Server deploy of the explorer page: [docs/DEPLOY.md](docs/DEPLOY.md).
+
 # intercom-qins
 
 Qins was called Qord up to 0.1.19. It updates Qord in place: the AgentHub app id (`intercom-qord`) and the data
