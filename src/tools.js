@@ -12,7 +12,8 @@ const payer = obj({ address: str, publicKey: str }, ['address']);
 const marked = { type: 'array', items: str, maxItems: 50 };
 
 export const TOOLS = [
-  { name: 'status', who: 'all', description: 'Market status: network, peers, selling online, listings, the app\'s BTC (vaults, fee coins), fee config.', inputSchema: obj() },
+  { name: 'status', who: 'all', description: 'Market status: network, peers, home router mode, selling online, listings, the app\'s BTC (vaults, fee coins), fee config.', inputSchema: obj() },
+  { name: 'home_router', who: 'all', description: 'Read or save home router mode. Change it only at the user\'s request. Changes apply after restart.', inputSchema: obj({ enable: { type: 'boolean' } }) },
   { name: 'collections', who: 'all', description: 'All collections (ordinals and DMT together) with floor, change, volume, sales and listed counts; kind narrows to one kind.', inputSchema: obj({ kind: { enum: ['ordinals', 'dmt'] }, sort: { enum: ['volume', 'floor', 'sales', 'listed', 'change'] }, window: { enum: ['24h', '7d', '30d'] }, q: str, limit: int, cursor: str }) },
   { name: 'collection', who: 'all', description: 'One collection: listings (cheapest first by default), attribute filters, stats.', inputSchema: obj({ slug: str, sort: { enum: ['price', 'recent', 'number', 'rarity'] }, min: int, max: int, attrs: { type: 'object' }, online: { type: 'boolean' }, limit: int, cursor: str }, ['slug']) },
   { name: 'activity', who: 'all', description: 'Recent verified sales (and listings) overall or for one collection.', inputSchema: obj({ slug: str, kind: { enum: ['sale', 'list', 'delist'] }, limit: int, cursor: str }) },
@@ -127,6 +128,12 @@ export async function callTool(market, caller, name, args = {}) {
   const page = caller.kind === 'owner';
   switch (name) {
     case 'status': return market.status();
+    case 'home_router': {
+      if (Object.keys(args).some(key => key !== 'enable') || (args.enable !== undefined && typeof args.enable !== 'boolean')) {
+        throw err('invalid_argument', 'Use an optional boolean enable');
+      }
+      return market.homeRouterMode(args.enable);
+    }
     case 'collections': return collectionRows(market, args);
     case 'collection': return collectionView(market, args);
     case 'activity': {

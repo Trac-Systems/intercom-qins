@@ -12,6 +12,7 @@ import { createStats } from './stats.js';
 import { Market } from './market.js';
 import { serve } from './server.js';
 import { createDataDir, acquireLock } from './files.js';
+import { homeRouterSetting } from './settings.js';
 
 export const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 export const NETS = ['main', 'test'];
@@ -23,7 +24,8 @@ export async function startApp({ dataDir, net = 'main', port, swarmPort, bootstr
   let transport, market, http;
   try {
     const wallet = await loadOrCreateKey(dataDir);
-    transport = new SwarmTransport({ dataDir, wallet, bootstrap, port: swarmPort,
+    const { homeRouter } = homeRouterSetting(dataDir);
+    transport = new SwarmTransport({ dataDir, wallet, bootstrap, port: swarmPort, homeRouter,
       blindRelay: { serve: blindRelayServe, relays: blindRelays ?? [], defaults: bootstrap === undefined ? RELAYS : [] } });
     const cacheDir = join(dataDir, 'cache', net);
     const chain = createChain({ net, cacheDir, log: { warn: log } });
@@ -34,7 +36,7 @@ export async function startApp({ dataDir, net = 'main', port, swarmPort, bootstr
     const external = createExternal({ cacheDir, log, fetchImpl: process.env.NODE_TEST_CONTEXT ? offline : undefined });
     const collections = createCollections({ chain, net, cacheDir, config: live, external });
     const stats = createStats({ dataDir: join(dataDir, 'stats', net) });
-    market = new Market({ dataDir, net, transport, wallet, chain, collections, stats, log });
+    market = new Market({ dataDir, net, transport, wallet, chain, collections, stats, log, homeRouter });
     market.version = version;
     const syncConfig = () => { live.curated = market.config.curated ?? []; external.setSources(market.config.collectionSources); };
     external.onChange(() => { forgetDescriptions(); market.book.redescribe().catch(() => {}); market.changed('collections'); });
@@ -66,7 +68,8 @@ export async function startRelay({ dataDir, swarmPort, bootstrap, log = m => con
   createDataDir(dataDir);
   const release = acquireLock(dataDir);
   const wallet = await loadOrCreateKey(dataDir);
-  const transport = new SwarmTransport({ dataDir, wallet, bootstrap, port: swarmPort, relayTtl: 3,
+  const { homeRouter } = homeRouterSetting(dataDir);
+  const transport = new SwarmTransport({ dataDir, wallet, bootstrap, port: swarmPort, relayTtl: 3, homeRouter,
     blindRelay: { serve: true, relays: [], defaults: [] } });
   for (const ch of ['qord/v1/ctl', 'qord/v1/book/main', 'qord/v1/book/test']) {
     await transport.join(ch, ch.endsWith('ctl') ? { maxReceiveBytes: 65536 } : { maxReceiveBytes: 8192, powDifficulty: 10 });
@@ -74,5 +77,5 @@ export async function startRelay({ dataDir, swarmPort, bootstrap, log = m => con
   log(`qins relay ${version}: swarm key ${transport.swarmPublicKey}`);
   const timer = setInterval(() => log(`relay: peers ${transport.peerCount()} ${JSON.stringify(transport.relayStats?.() ?? {})}`), 10 * 60_000);
   timer.unref();
-  return { transport, close: async () => { clearInterval(timer); await transport.close(); release(); } };
+  return { transport, homeRouter, close: async () => { clearInterval(timer); await transport.close(); release(); } };
 }

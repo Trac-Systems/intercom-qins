@@ -11,7 +11,7 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 
 | Tool | Args | Data |
 |---|---|---|
-| `status` | – | `{running, version, net, identity, peers, relay:{direct,relayed}, selling:{online, listed, busy, queue}, funds:{vaults:[{vaultId, address, purpose:"payout"\|"fuel", value, confirmed, state}], sats, feeCoins:{count, sats}, reserve}, config:{feeBps, feeAddress, feeXpub:boolean, seq}, usd:{btc, ts}\|null}` (`feeAddress` = today's fee address; `usd.btc`: BTC/USD, the median of mempool.space, Coinbase, Kraken and Bitstamp, refreshed every minute, mainnet only) |
+| `status` | – | `{running, version, net, identity, peers, homeRouter, homeRouterConfigured, relay:{direct,relayed}, selling:{online, listed, busy, queue}, funds:{vaults:[{vaultId, address, purpose:"payout"\|"fuel", value, confirmed, state}], sats, feeCoins:{count, sats}, reserve}, config:{feeBps, feeAddress, feeXpub:boolean, seq}, usd:{btc, ts}\|null}` (`feeAddress` = today's fee address; `usd.btc`: BTC/USD, the median of mempool.space, Coinbase, Kraken and Bitstamp, refreshed every minute, mainnet only) |
 | `collections` | `{kind?:"ordinals"\|"dmt" (default: all collections together), sort:"volume"\|"floor"\|"sales"\|"listed"\|"change", window:"24h"\|"7d"\|"30d", q?, limit?, cursor?}` | `{rows:[Collection], nextCursor}` |
 | `collection` | `{slug, sort:"price"\|"recent"\|"number"\|"rarity", min?, max?, attrs?:{name:value\|[values]}, online?:boolean, limit?, cursor?}` | `{collection:Collection, total, listings:[Listing], attrs:[{name, values:[{value,count}]}], nextCursor}` (`total`: all matching listings) |
 | `activity` | `{slug?, kind?:"sale"\|"list"\|"delist", limit?, cursor?}` | `{rows:[{kind, listing, price, txid?, ts}], nextCursor}` |
@@ -31,6 +31,12 @@ Amounts are integers in sats. Times are ms since epoch. `net` is `main` or `test
 
 Items of collections that publish metadata (read at runtime, see PROTOCOL.md) carry the published name, traits, `rank` and `of`, and can be filtered with `attrs` such as `{"Jacket":"Jacket 9"}`.
 `sort:"rarity"` orders listings by `rank` (1 = rarest), then items without a rank; ties use price. `ranked` says whether any listing has a rank.
+
+## Home router mode
+
+`home_router {enable?: boolean}` returns `{homeRouter, appliesAfterRestart: true}` with the saved choice.
+Omit `enable` to read it. In `status`, `homeRouter` is the mode used by the running market and
+`homeRouterConfigured` tells whether the person has saved a choice.
 
 ## Sell
 

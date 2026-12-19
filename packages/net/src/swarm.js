@@ -1,8 +1,15 @@
 import { join } from 'node:path';
 import DHT from 'hyperdht';
 import Hyperswarm from 'hyperswarm';
+import { homeRouterSwarmOptions } from './home-router.js';
 import { loadOrCreateSwarmKeyPair } from './keys.js';
 import { SidechannelTransport } from './sidechannel-transport.js';
+
+export function swarmOptions(keyPair, bootstrap, port, homeRouter) {
+  return homeRouterSwarmOptions({
+    keyPair: { publicKey: keyPair.publicKey, secretKey: keyPair.secretKey }, bootstrap, port,
+  }, homeRouter);
+}
 
 export class SwarmTransport extends SidechannelTransport {
   /** Supply a wallet from loadOrCreateKey or keyFromSeed and one private seen directory per running peer.
@@ -13,9 +20,9 @@ export class SwarmTransport extends SidechannelTransport {
    * @param {{wallet: import('trac-wallet').default, dataDir?: string, seenDir?: string,
    * swarmKeyPair?: {publicKey: Buffer, secretKey: Buffer},
    * bootstrap?: Array<string | {host: string, port: number}>, relayTtl?: number,
-   * maxChannels?: number, rootKey?: string, blindRelay?: object|null}} options */
+   * maxChannels?: number, rootKey?: string, blindRelay?: object|null, port?: number, homeRouter?: boolean}} options */
   constructor({ dataDir, wallet, bootstrap, seenDir = join(dataDir, 'seen'), relayTtl, maxChannels, rootKey,
-    swarmKeyPair, blindRelay = null, port }) {
+    swarmKeyPair, blindRelay = null, port, homeRouter = false }) {
     if (typeof seenDir !== 'string' || !seenDir.trim()) throw new TypeError('Expected a private seen directory');
     const keyPair = swarmKeyPair ?? (dataDir == null ? DHT.keyPair() : loadOrCreateSwarmKeyPair(dataDir));
     if (!Buffer.isBuffer(keyPair?.publicKey) || keyPair.publicKey.length !== 32 ||
@@ -27,9 +34,7 @@ export class SwarmTransport extends SidechannelTransport {
     }
     super({
       wallet, seenDir, relayTtl, maxChannels, rootKey, blindRelay,
-      createSwarm: () => new Hyperswarm({
-        keyPair: { publicKey: keyPair.publicKey, secretKey: keyPair.secretKey }, bootstrap, port,
-      }),
+      createSwarm: () => new Hyperswarm(swarmOptions(keyPair, bootstrap, port, homeRouter)),
     });
     /** The Noise/DHT public key peers see on connections (hex). Not the identity in `publicKey`. */
     this.swarmPublicKey = keyPair.publicKey.toString('hex');

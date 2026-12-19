@@ -14,6 +14,7 @@ import { sealer } from './seal.js';
 import { TradeLink, SellerDesk, BuyerDesk, tradeChannel } from './trades.js';
 import { addressScript, buyerInputWeight, feeFor, DUST, MAX_RESERVE, networkOf, scriptType, outputWeight } from './tradetx.js';
 import { readJson, writeJson } from './files.js';
+import { readSettings, updateSettings, homeRouterSetting } from './settings.js';
 import { planFreeUp } from './freeup.js';
 import { MAX_SOURCES } from './collections/external.js';
 
@@ -52,9 +53,9 @@ function validXpubs(x) {
 }
 
 export class Market extends EventEmitter {
-  constructor({ dataDir, net, transport, wallet, chain, collections, stats, log = () => {}, rootKey = ROOT_KEY, threads, lockFactory }) {
+  constructor({ dataDir, net, transport, wallet, chain, collections, stats, log = () => {}, rootKey = ROOT_KEY, threads, lockFactory, homeRouter = false }) {
     super();
-    Object.assign(this, { dataDir, net, transport, chain, collections, stats, log, rootKey });
+    Object.assign(this, { dataDir, net, transport, chain, collections, stats, log, rootKey, homeRouter });
     this.self = transport.publicKey;
     this.vaults = new Vaults({ dataDir, net, chain, log, lockFactory });
     this.feeCoins = new FeeCoins({ dataDir, net, chain });
@@ -359,7 +360,7 @@ export class Market extends EventEmitter {
     return keep;
   }
 
-  #reserveTarget() { const r = this.#load('settings.json', {}).reserve; return int(r, 0, MAX_RESERVE) ? r : RESERVE; }
+  #reserveTarget() { const r = readSettings(this.dataDir).reserve; return int(r, 0, MAX_RESERVE) ? r : RESERVE; }
 
   /** For tools: starts a move and answers within seconds. Early refusals (fuel_needed, bad address…) are thrown; a move
    * that runs on (search, fee coins first) answers {moving:true}; its txid or error appears on the vault (my_items/status). */
@@ -829,7 +830,8 @@ export class Market extends EventEmitter {
     const peers = this.transport.peerCount(), rs = this.transport.relayStats?.() ?? null;
     const relayed = Number.isSafeInteger(rs?.relay_connections) ? rs.relay_connections : 0;
     return {
-      running: true, net: this.net, identity: this.self, peers,
+      running: true, net: this.net, identity: this.self, peers, homeRouter: this.homeRouter,
+      homeRouterConfigured: typeof readSettings(this.dataDir).homeRouter === 'boolean',
       relay: { direct: Math.max(0, peers - relayed), relayed },
       selling: { online: this.transport.peerCount() > 0, listed: rows.filter(r => r.state === 'listed').length,
         busy: this.seller.busyIds().length, queue: this.seller.queueLength() },
@@ -851,9 +853,15 @@ export class Market extends EventEmitter {
 
   setReserve({ reserve }) {
     if (!int(reserve, 0, MAX_RESERVE)) throw err('invalid_argument', `reserve 0 to ${MAX_RESERVE} sats`);
-    this.#store('settings.json', { ...this.#load('settings.json', {}), reserve });
+    updateSettings(this.dataDir, { reserve });
     this.changed('status');
     return { reserve };
+  }
+
+  homeRouterMode(enable) {
+    const result = homeRouterSetting(this.dataDir, enable);
+    if (enable !== undefined) this.changed('status');
+    return result;
   }
 
   async myItems() {
